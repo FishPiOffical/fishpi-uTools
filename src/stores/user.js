@@ -182,6 +182,16 @@ export const useUserStore = defineStore("user", {
       // 保存到本地存储
       utools.dbStorage.setItem("fishpi_user_info", cleanUserInfo);
 
+      // 同步账号列表副本：写回刷新后的令牌与最新资料，避免下次切换回来时回退旧令牌
+      const accounts = utools.dbStorage.getItem("fishpi_accounts") || [];
+      const accountIndex = accounts.findIndex(
+        (account) => account.userName === cleanUserInfo.userName
+      );
+      if (accountIndex !== -1) {
+        accounts[accountIndex] = { ...accounts[accountIndex], ...cleanUserInfo };
+        utools.dbStorage.setItem("fishpi_accounts", accounts);
+      }
+
       // 重新开始检查
       this.startChecking();
     },

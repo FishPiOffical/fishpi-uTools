@@ -1,3 +1,5 @@
+// history.state 守卫需最先加载（早于 router 初始化）
+import "./utils/historyStateGuard";
 import "./main.css";
 import { createApp } from "vue";
 import { createPinia } from "pinia";

@@ -1,3 +1,5 @@
+// history.state 守卫必须在 createRouter() 之前生效
+import "../utils/historyStateGuard";
 import { createRouter, createWebHashHistory } from "vue-router";
 import Home from "../views/Home.vue";
 import Login from "../views/Login.vue";
@@ -12,7 +14,9 @@ import Dashboard from "../views/Dashboard.vue";
 import PrivateChat from "../views/PrivateChat.vue";
 import UserProfile from "../views/UserProfile.vue";
 import Games from "../views/Games.vue";
-import Vip from "../views/vip.vue";
+import GamesPark from "../views/GamesPark.vue";
+import GamesParkDetail from "../views/GamesParkDetail.vue";
+import Vip from "../views/Vip.vue";
 
 const routes = [
   {
@@ -52,6 +56,16 @@ const routes = [
         path: "/games",
         name: "Games",
         component: Games,
+      },
+      {
+        path: "/gamespark",
+        name: "GamesPark",
+        component: GamesPark,
+      },
+      {
+        path: "/gamespark/detail",
+        name: "GamesParkDetail",
+        component: GamesParkDetail,
       },
       {
         path: "/moon",

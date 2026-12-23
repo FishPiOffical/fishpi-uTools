@@ -49,19 +49,13 @@
                   <span class="help-icon" @click="openHelpLink">?</span>
                 </el-tooltip>
               </h2>
-              <span
-                class="liveness-tag"
-                :class="{ active: livenessStore.liveness >= 10 }"
-              >
+              <span class="liveness-tag" :class="{ active: livenessStore.liveness >= 10 }">
                 {{ livenessStore.liveness >= 10 ? "已签到" : "未签到" }}
               </span>
             </div>
             <div class="liveness-progress">
               <div class="progress-bar">
-                <div
-                  class="progress"
-                  :style="{ width: `${livenessStore.liveness}%` }"
-                ></div>
+                <div class="progress" :style="{ width: `${livenessStore.liveness}%` }"></div>
               </div>
               <span class="progress-value">{{ livenessStore.liveness }}%</span>
             </div>
@@ -85,39 +79,26 @@
             <div class="card-header">
               <h2>每日奖励</h2>
             </div>
-            <button
-              class="reward-button"
-              :class="{ claimed: rewardStatus }"
-              @click="claimReward"
-              :disabled="rewardStatus"
-            >
+            <button class="reward-button" :class="{ claimed: !rewardStatus }" @click="claimReward"
+              :disabled="!rewardStatus">
               <span class="button-icon">🎁</span>
               <span class="button-text">{{
-                rewardStatus ? "已领取" : "领取奖励"
+                rewardStatus ? "领取奖励":"已领取" 
               }}</span>
             </button>
           </div>
         </el-col>
       </el-row>
     </div>
-    <el-dialog
-      v-model="showRewardDialog"
-      title="领取奖励"
-      width="30%"
-      :show-close="false"
-      :close-on-click-modal="false"
-      :close-on-press-escape="false"
-      class="reward-dialog"
-    >
+    <el-dialog v-model="showRewardDialog" title="领取奖励" width="30%" :show-close="false" :close-on-click-modal="false"
+      :close-on-press-escape="false" class="reward-dialog">
       <div class="reward-dialog-content">
         <div class="reward-icon">🎁</div>
         <div class="reward-message">恭喜获得 {{ rewardPoints }} 积分！</div>
       </div>
       <template #footer>
         <span class="dialog-footer">
-          <el-button type="primary" @click="showRewardDialog = false"
-            >确定</el-button
-          >
+          <el-button type="primary" @click="showRewardDialog = false">确定</el-button>
         </span>
       </template>
     </el-dialog>
@@ -215,9 +196,8 @@ onMounted(async () => {
   // 设置今日日期
   const now = new Date();
   const weekArr = ["日", "一", "二", "三", "四", "五", "六"];
-  todayStr.value = `${now.getFullYear()}年${
-    now.getMonth() + 1
-  }月${now.getDate()}日 星期${weekArr[now.getDay()]}`;
+  todayStr.value = `${now.getFullYear()}年${now.getMonth() + 1
+    }月${now.getDate()}日 星期${weekArr[now.getDay()]}`;
 
   // 使用 store 中的方法获取数据
   await dashboardStore.fetchNextHoliday();
@@ -245,14 +225,19 @@ onUnmounted(() => {
 const fetchRewardStatus = async () => {
   try {
     const res = await userApi.checkLivenessRewardStatus();
+    console.log("获取奖励状态成功:", res);
     rewardStatus.value = res.isCollectedYesterdayLivenessReward;
-    
+
   } catch (error) {
     console.error("获取奖励状态失败:", error);
   }
 };
 
 const claimReward = async () => {
+  if(!rewardStatus.value) {
+    ElMessage.warning("您已经领取过奖励了");
+    return;
+  }
   try {
     const res = await userApi.claimYesterdayLivenessReward();
 
@@ -261,7 +246,7 @@ const claimReward = async () => {
     } else {
       rewardPoints.value = res.sum;
       showRewardDialog.value = true;
-      rewardStatus.value = true;
+      rewardStatus.value = false;
     }
   } catch (error) {
     console.error("领取奖励失败:", error);
@@ -273,8 +258,8 @@ const openHelpLink = () => {
   utools.shellOpenExternal("https://fishpi.cn/article/1683775497629");
 };
 
-const getVipList=async () => {
-   await vipStore.fetchVipProfile();
+const getVipList = async () => {
+  await vipStore.fetchVipProfile();
 };
 </script>
 
@@ -344,15 +329,18 @@ const getVipList=async () => {
   gap: 0.5rem;
   align-items: flex-start;
 }
+
 .holiday-title {
   font-size: 1.1rem;
   font-weight: 700;
 }
+
 .holiday-content {
   display: flex;
   align-items: center;
   font-size: 1rem;
 }
+
 .festival-icon {
   margin-right: 0.5rem;
 }
@@ -363,16 +351,19 @@ const getVipList=async () => {
   flex-direction: column;
   gap: 0.3rem;
 }
+
 .quote-title {
   color: var(--text-color, #1a1f36);
   font-size: 1.1rem;
   font-weight: 700;
 }
+
 .quote-content {
   color: var(--text-color, #1a1f36);
   font-size: 1rem;
   margin-top: 0.2rem;
 }
+
 .quote-author {
   color: var(--text-color, #1a1f36);
   text-align: right;
@@ -410,15 +401,18 @@ const getVipList=async () => {
   background: #fee2e2;
   color: #ef4444;
 }
+
 .liveness-tag.active {
   background: #dcfce7;
   color: #22c55e;
 }
+
 .liveness-progress {
   display: flex;
   align-items: center;
   gap: 0.75rem;
 }
+
 .progress-bar {
   flex: 1;
   height: 6px;
@@ -426,30 +420,36 @@ const getVipList=async () => {
   border-radius: 3px;
   overflow: hidden;
 }
+
 .progress {
   height: 100%;
   background: linear-gradient(90deg, #3b82f6 0%, #60a5fa 100%);
   border-radius: 3px;
   transition: width 0.3s ease;
 }
+
 .progress-value {
   font-size: 0.875rem;
   font-weight: 600;
   color: var(--text-color, #1a1f36);
 }
+
 .time-display {
   text-align: center;
 }
+
 .time-value {
   font-size: 1.75rem;
   font-weight: 700;
   color: var(--text-color, #1a1f36);
 }
+
 .time-unit {
   font-size: 0.875rem;
   color: var(--sub-text-color, #697386);
   margin-left: 0.25rem;
 }
+
 .reward-button {
   width: 100%;
   display: flex;
@@ -466,55 +466,67 @@ const getVipList=async () => {
   cursor: pointer;
   transition: all 0.2s ease;
 }
+
 .reward-button:hover:not(:disabled) {
   background: #2563eb;
   transform: translateY(-1px);
 }
+
 .reward-button:disabled {
   background: #e2e8f0;
   cursor: not-allowed;
   opacity: 0.7;
 }
+
 .reward-button.claimed {
   background: #6b7280;
   cursor: not-allowed;
   opacity: 0.8;
 }
+
 .reward-button.claimed:hover {
   transform: none;
   background: #6b7280;
   cursor: not-allowed;
 }
+
 .button-icon {
   font-size: 1rem;
 }
+
 @media (max-width: 1024px) {
   .cards-grid {
     grid-template-columns: repeat(2, 1fr);
   }
+
   .row-cards {
     flex-direction: column;
     gap: 1rem;
   }
 }
+
 @media (max-width: 600px) {
   .dashboard {
     padding: 1rem;
   }
+
   .cards-grid {
     grid-template-columns: 1fr;
   }
 }
+
 .single-row {
   grid-column: 1/-1;
   margin-bottom: 1rem;
 }
+
 .row-cards {
   display: flex;
   gap: 1rem;
   width: 100%;
 }
-.row-cards > .data-card {
+
+.row-cards>.data-card {
   flex: 1 1 0;
   min-width: 0;
 }
@@ -581,10 +593,12 @@ const getVipList=async () => {
 }
 
 @keyframes bounce {
+
   0%,
   100% {
     transform: translateY(0);
   }
+
   50% {
     transform: translateY(-10px);
   }

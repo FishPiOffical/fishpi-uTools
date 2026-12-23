@@ -360,51 +360,48 @@ const openEmojiPicker = () => {
   showEmojiPicker.value = !showEmojiPicker.value;
 };
 
-// 处理表情选择
-const handleEmojiSelect = (emoji) => {
-  if (typeof emoji === "string") {
-    // 只要是 http(s) 链接都插入图片
-    const imageUrlPattern = /^https?:\/\//i;
-    if (imageUrlPattern.test(emoji.trim())) {
-      // 创建图片元素
-      const img = document.createElement("img");
-      img.src = emoji.trim();
-      img.style.maxWidth = "120px";
-      img.style.verticalAlign = "middle";
-      img.style.margin = "0 4px";
-      img.style.objectFit = "contain";
-
-      // 在光标位置插入图片
-      const inputContent = textareaRef.value;
-      const currentContent = inputContent.innerHTML;
-      inputContent.innerHTML = currentContent + img.outerHTML;
-      // 更新输入框内容
-      message.value = inputContent.innerHTML;
-      // 保持焦点并将光标移到末尾
-      inputContent.focus();
-      const range = document.createRange();
-      const sel = window.getSelection();
-      range.selectNodeContents(inputContent);
-      range.collapse(false);
-      sel.removeAllRanges();
-      sel.addRange(range);
-    } else {
-      const inputContent = textareaRef.value;
-      const currentContent = inputContent.innerHTML;
-      inputContent.innerHTML = currentContent + emoji;
-      // 更新输入框内容
-      message.value = inputContent.innerHTML;
-      // 保持焦点并将光标移到末尾
-      inputContent.focus();
-      const range = document.createRange();
-      const sel = window.getSelection();
-      range.selectNodeContents(inputContent);
-      range.collapse(false);
-      sel.removeAllRanges();
-      sel.addRange(range);
+// 在输入框光标处插入节点（图片/文字），可前后补字后手动发送
+const insertNodeToInput = (node) => {
+  const inputContent = textareaRef.value;
+  if (!inputContent) return;
+  const sel = window.getSelection();
+  let range = null;
+  if (sel && sel.rangeCount > 0) {
+    const r = sel.getRangeAt(0);
+    if (inputContent.contains(r.commonAncestorContainer)) {
+      range = r;
     }
+  }
+  inputContent.focus();
+  if (range) {
+    range.deleteContents();
+    range.insertNode(node);
+    range.setStartAfter(node);
+    range.collapse(true);
   } else {
-    emit("select-emoji", emoji);
+    inputContent.appendChild(node);
+    range = document.createRange();
+    range.selectNodeContents(inputContent);
+    range.collapse(false);
+  }
+  sel.removeAllRanges();
+  sel.addRange(range);
+  message.value = inputContent.innerHTML;
+};
+
+// 处理表情选择：图片表情不直接发送，插入输入框，可配文字后手动发送
+const handleEmojiSelect = (emoji) => {
+  const src = typeof emoji === "string" ? emoji.trim() : emoji && emoji.cover;
+  if (src && /^https?:\/\//i.test(src)) {
+    const img = document.createElement("img");
+    img.src = src;
+    img.style.maxWidth = "120px";
+    img.style.verticalAlign = "middle";
+    img.style.margin = "0 4px";
+    img.style.objectFit = "contain";
+    insertNodeToInput(img);
+  } else if (typeof emoji === "string" && emoji) {
+    insertNodeToInput(document.createTextNode(emoji));
   }
 };
 

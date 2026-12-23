@@ -11,34 +11,19 @@
           <div class="form-item">
             <div class="input-wrapper">
               <i class="fas fa-user"></i>
-              <input
-                v-model="form.username"
-                type="text"
-                placeholder="用户名/邮箱"
-                @keyup.enter="handleLogin"
-              />
+              <input v-model="form.username" type="text" placeholder="用户名/邮箱" @keyup.enter="handleLogin" />
             </div>
           </div>
           <div class="form-item">
             <div class="input-wrapper">
               <i class="fas fa-lock"></i>
-              <input
-                v-model="form.password"
-                type="password"
-                placeholder="密码"
-                @keyup.enter="handleLogin"
-              />
+              <input v-model="form.password" type="password" placeholder="密码" @keyup.enter="handleLogin" />
             </div>
           </div>
           <div class="form-item">
             <div class="input-wrapper">
               <i class="fas fa-shield-alt"></i>
-              <input
-                v-model="form.mfaCode"
-                type="text"
-                placeholder="两步验证码(未开启请留空)"
-                @keyup.enter="handleLogin"
-              />
+              <input v-model="form.mfaCode" type="text" placeholder="两步验证码(未开启请留空)" @keyup.enter="handleLogin" />
             </div>
           </div>
           <div class="form-item">
@@ -88,6 +73,9 @@ import { userApi } from "../api";
 import { request } from "../api";
 import MD5 from "crypto-js/md5";
 import { useRouter } from "vue-router";
+import { completeGeetest } from "../utils/geetest";
+import { ElMessage, ElMessageBox } from "element-plus";
+
 
 const router = useRouter();
 const loading = ref(false);
@@ -148,16 +136,43 @@ const handleLogin = async () => {
     }
     utools.dbStorage.setItem("fishpi_accounts", accounts);
 
-    // 显示成功提示
-    utools.showNotification("登录成功");
-
     // 触发登录成功事件
     window.dispatchEvent(new CustomEvent("fishpi:login-success"));
   } catch (error) {
-    if (error.message.includes("两步验证")) {
+    if (error.code === "mfa_required" || (error.msg && error.msg.includes("两步验证"))) {
+      ElMessage({
+        message: error.msg,
+        type: "error",
+        duration: 3000,
+        showClose: true,
+        position: "top-right",
+      });
       showMfa.value = true;
+    } else if (error.code === "captcha_required") {
+      // v3 访问限制：完成人机验证后重试登录一次
+      try {
+        const captcha = await completeGeetest();
+        await userApi.validateCaptcha(captcha);
+        loading.value = false;
+        await handleLogin();
+        return;
+      } catch (e2) {
+        ElMessage({
+          message: e2.msg || "登录失败",
+          type: "error",
+          duration: 3000,
+          showClose: true,
+          position: "top-right",
+        });
+      }
     } else {
-      utools.showNotification(error.message || "登录失败");
+      ElMessage({
+        message: error.msg || "登录失败",
+        type: "error",
+        duration: 3000,
+        showClose: true,
+        position: "top-right",
+      });
     }
   } finally {
     loading.value = false;
@@ -166,12 +181,12 @@ const handleLogin = async () => {
 
 // 跳转到注册页
 const goToRegister = () => {
-  utools.shellOpenExternal("https://fishpi.cn/register?r=otis1026");
+  utools.shellOpenExternal("https://new.fishpi.cn/register?r=drda");
 };
 
 // 跳转到忘记密码页面
 const goToForgetPwd = () => {
-  utools.shellOpenExternal("https://fishpi.cn/forget-pwd");
+  utools.shellOpenExternal("https://new.fishpi.cn/forget-pwd");
 };
 </script>
 

@@ -27,7 +27,9 @@
           <div class="info">
             <h2>{{ userInfo?.userNickname }}</h2>
             <p class="username">@{{ userInfo?.userName }}</p>
-            <p class="user-no">摸鱼派第 {{ userInfo?.userNo }} 号成员</p>
+            <p v-if="userInfo?.userNo" class="user-no">
+              摸鱼派第 {{ userInfo?.userNo }} 号成员
+            </p>
             <p v-if="userInfo?.userCity" class="location">
               <i class="fas fa-map-marker-alt"></i>
               {{ userInfo.userCity }}
@@ -108,7 +110,7 @@
         <section class="section profile">
           <h3>个人资料</h3>
           <div class="info-list">
-            <div class="info-item">
+            <div v-if="userInfo?.userNo" class="info-item">
               <span class="label">用户编号</span>
               <span class="value">{{ userInfo?.userNo }}</span>
             </div>

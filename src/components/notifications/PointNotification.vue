@@ -12,7 +12,7 @@
             'point-decrease': notification.point < 0,
           }"
         >
-          {{ notification.point > 0 ? "+" : "" }}{{ notification.point }}
+          积分通知
         </span>
         <span class="point-reason" v-html="notification.description"></span>
       </div>

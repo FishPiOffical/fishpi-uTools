@@ -20,7 +20,6 @@
   const emit = defineEmits(["mark-as-read"]);
 
   const handleClick = () => {
-    console.log("handleClick", props.notification);
     if (!props.notification.hasRead) {
       emit("mark-as-read", props.notification.oId);
     }
@@ -36,10 +35,12 @@
     switch (datatype) {
       case 4: // 关注-发布新文章
         acticalurl = notificat.url;
+        
         break;
       case 8: // 积分-感谢回帖
       case 25:  // at我-赞同回帖
-        acticalurl = notificat.description;
+        // v3 的 url 为相关页面链接；description 仅作兜底（旧数据里是 URL）
+        acticalurl = notificat.url || notificat.description;
         break;
       case 0: // 评论
       case 13: // 回复评论
@@ -51,14 +52,15 @@
       default:
         return;
     };
-    const postid = acticalurl.match(/\/article\/(\d+)/)[1]; // 获取文章ID
-    console.log('1', acticalurl.includes('#'))
-    if (acticalurl.includes('#')) {
-      cId = acticalurl.match(/#(\d+)/)[1]
+    // v3 通知无可用目标时 url 为空，静默返回而不是抛错
+    const postMatch = String(acticalurl || '').match(/\/article\/(\d+)/);
+    if (!postMatch) return;
+    const postid = postMatch[1]; // 获取文章ID
+    const cMatch = String(acticalurl).match(/#(\d+)/);
+    if (cMatch) {
+      cId = cMatch[1]
       // let commentId = acticalurl.split('#')[-1]
     }
-    console.log('postid', postid)
-    console.log('cid', cId)
 
     // 跳转帖子 并滚到评论位置
     router.push({

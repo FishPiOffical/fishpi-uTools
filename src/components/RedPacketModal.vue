@@ -10,13 +10,21 @@
             alt="avatar"
           />
           <span class="sender-name">{{ redPacket?.info?.userName }}</span>
-          <span
+          <span class="packet-type-tag">{{ formatType(redPacket?.type) }}</span>
+         
+        </div>
+         <span
             v-if="redPacket?.type === 'rockPaperScissors'"
             class="rock-paper-scissors-type"
           >
-            {{ getRockPaperScissorsType(redPacket?.info?.gesture) }}
+            {{
+              redPacket?.info?.gesture == null
+                ? "出拳未公开"
+                : `发送者出拳：${getRockPaperScissorsType(
+                    redPacket?.info?.gesture
+                  )}`
+            }}
           </span>
-        </div>
         <div class="red-packet-message">{{ redPacket?.info?.msg }}</div>
         <div class="red-packet-amount">
           {{ redPacket?.money }} <span class="unit">积分</span>
@@ -47,9 +55,22 @@
                     >手气王</span
                   >
                 </div>
-                <div class="receiver-time">{{ formatTime(receiver.time) }}</div>
+                <!-- <div class="receiver-time">{{ formatTime(receiver.time) }}</div> -->
               </div>
-              <div class="receiver-amount">{{ receiver.userMoney }} 积分</div>
+              <div class="receiver-amount">
+                <span
+                  v-if="receiver.outcome"
+                  class="outcome-tag"
+                  :class="'outcome-' + receiver.outcome"
+                  >{{ outcomeText(receiver.outcome) }}</span
+                >
+                <span v-if="receiver.gesture != null" class="claim-gesture">{{
+                  getRockPaperScissorsType(receiver.gesture)
+                }}</span>
+                <span :class="{ negative: receiver.userMoney < 0 }"
+                  >{{ receiver.userMoney }} 积分</span
+                >
+              </div>
             </div>
           </div>
         </div>
@@ -95,13 +116,10 @@ const formatTime = (time) => {
 const isLuckyKing = (receiver) => {
   if (!props.redPacket) return false;
 
-  // 如果是平分红包 专属红包 猜拳红包 ，没有手气王
-  if (
-    props.redPacket.type === "average" ||
-    props.redPacket.type === "specify" ||
-    props.redPacket.type === "rockPaperScissors"
-  )
-    return false;
+  // 手气王仅存在于拼手气/心跳红包（平分、专属、猜拳等金额固定或可为负，无手气王）
+  if (!["random", "heartbeat"].includes(props.redPacket.type)) return false;
+
+  if (!props.redPacket.who?.length) return false;
 
   // 找出最大金额
   const maxMoney = Math.max(...props.redPacket.who.map((w) => w.userMoney));
@@ -121,6 +139,28 @@ const getRockPaperScissorsType = (type) => {
     2: "布",
   };
   return typeMap[type] || "";
+};
+
+const formatType = (type) => {
+  const typeMap = {
+    random: "拼手气红包",
+    average: "平分红包",
+    specify: "专属红包",
+    heartbeat: "心跳红包",
+    rockPaperScissors: "猜拳红包",
+    dice: "骰子红包",
+    unknown: "未知红包",
+  };
+  return typeMap[type] || "红包";
+};
+
+const outcomeText = (outcome) => {
+  const map = {
+    win: "胜",
+    lose: "负",
+    tie: "平",
+  };
+  return map[outcome] || "";
 };
 </script>
 
@@ -177,7 +217,7 @@ const getRockPaperScissorsType = (type) => {
 }
 
 .red-packet-modal-body {
-  padding: 0 20px 20px;
+  padding: 0 12px 16px;
   max-height: 40vh;
   display: flex;
   flex-direction: column;
@@ -222,6 +262,7 @@ const getRockPaperScissorsType = (type) => {
 .receiver-item {
   display: flex;
   align-items: center;
+  justify-content: space-around;
   padding: 12px 0;
   border-bottom: 1px solid var(--border-color);
 }
@@ -271,6 +312,40 @@ const getRockPaperScissorsType = (type) => {
   color: #ff4d4f;
   margin-left: 8px;
   white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.receiver-amount .negative {
+  color: #1677ff;
+}
+
+.outcome-tag {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  font-weight: 500;
+}
+
+.outcome-tag.outcome-win {
+  color: #52c41a;
+  background: rgba(82, 196, 26, 0.12);
+}
+
+.outcome-tag.outcome-lose {
+  color: #ff4d4f;
+  background: rgba(255, 77, 79, 0.12);
+}
+
+.outcome-tag.outcome-tie {
+  color: #faad14;
+  background: rgba(250, 173, 20, 0.12);
+}
+
+.claim-gesture {
+  font-size: 12px;
+  color: var(--sub-text-color);
 }
 
 .red-packet-modal-footer {
@@ -369,6 +444,16 @@ const getRockPaperScissorsType = (type) => {
   font-size: 12px;
   color: rgba(255, 255, 255, 0.9);
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+}
+
+.packet-type-tag {
+  display: inline-block;
+  background: rgba(255, 255, 255, 0.25);
+  padding: 2px 10px;
+  border-radius: 12px;
+  font-size: 12px;
+  color: #fff;
+  margin-left: 8px;
 }
 
 .rock-paper-scissors-type {

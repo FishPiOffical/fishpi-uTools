@@ -37,7 +37,18 @@
         >
           <div class="post-item-header">
             <div class="post-info">
-              <div class="post-title">{{ article.articleTitle }}</div>
+              <div class="post-title-row">
+                <div class="post-title">{{ article.articleTitle }}</div>
+                <span
+                  v-if="article.stick?.active"
+                  class="stick-badge"
+                  :class="{ permanent: article.stick.permanent }"
+                  :title="getStickInfo(article.stick)"
+                >
+                  <i class="fas fa-thumbtack"></i>
+                  {{ getStickLabel(article.stick) }}
+                </span>
+              </div>
               <div class="post-meta">
                 <div class="author-info">
                   <img
@@ -139,6 +150,36 @@ const currentType = ref("recent"); // 默认显示最近文章
 
 const router = useRouter(); // 获取router实例
 
+const formatStickExpiry = (expiresAt) => {
+  const timestamp = Number(expiresAt);
+  if (!Number.isFinite(timestamp) || timestamp <= 0) return "";
+
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return "";
+
+  return date.toLocaleString("zh-CN", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+};
+
+const getStickLabel = (stick) => {
+  if (stick.permanent) return "永久置顶";
+
+  const expiry = formatStickExpiry(stick.expiresAt);
+  return expiry ? `置顶至 ${expiry}` : "置顶";
+};
+
+const getStickInfo = (stick) => {
+  if (stick.permanent) return "永久置顶";
+
+  const expiry = formatStickExpiry(stick.expiresAt);
+  return expiry ? `置顶到期时间：${expiry}` : "当前置顶";
+};
+
 // 获取文章列表
 const getArticles = async (page = 1) => {
   if (loading.value) return; // 防止重复加载
@@ -170,7 +211,6 @@ const getArticles = async (page = 1) => {
     const data = response.data
       ? response.data.articles || response.data
       : response.articles || response; // 尝试多种路径获取列表数据
-    console.log(data[1]);
 
     if (page === 1) {
       articles.value = data;
@@ -459,6 +499,12 @@ onUnmounted(() => {
   gap: 8px;
 }
 
+.post-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
 .post-title {
   font-weight: 600;
   color: var(--text-color);
@@ -468,6 +514,25 @@ onUnmounted(() => {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+.stick-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 12px;
+  background-color: var(--hover-bg);
+  color: var(--primary-color);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.stick-badge.permanent {
+  background-color: var(--primary-color);
+  color: #fff;
 }
 
 .post-meta {

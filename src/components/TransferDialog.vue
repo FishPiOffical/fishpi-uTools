@@ -65,8 +65,15 @@ const confirmTransfer = async () => {
     return;
   }
 
-  if (Number(amount.value) <= 0) {
+  const amountNum = Number(amount.value);
+  if (amountNum <= 0) {
     ElMessage.warning("转账金额必须大于0");
+    return;
+  }
+
+  // 积分是整数，拒绝小数，避免提交金额与用户输入不一致
+  if (!Number.isInteger(amountNum)) {
+    ElMessage.warning("积分须为整数，请输入整数金额");
     return;
   }
 
@@ -74,12 +81,12 @@ const confirmTransfer = async () => {
   try {
     await userApi.transfer(
       props.receiverUserName,
-      Number(amount.value),
+      amountNum,
       memo.value
     );
     ElMessage.success("转账成功");
     emit("success", {
-      amount: Number(amount.value),
+      amount: amountNum,
       memo: memo.value,
     });
     close();

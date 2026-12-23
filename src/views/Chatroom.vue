@@ -7,8 +7,7 @@
       <MessageList :messages="messages" :is-loading-more="isLoadingMore" :has-more-messages="hasMoreMessages"
         :show-sidebar="showSidebar" @load-more="handleLoadMore" @at-user="handleAtUser" :vip-user-list="vipUserList"
         @send-same-message="handleSendSameMessage" @quote="handleQuote" @add-emoji="handleAddEmoji"
-        @react-chat="handleReactChatMessage"
-        @update-messages="handleUpdateMessages" />
+        @react-chat="handleReactChatMessage" @update-messages="handleUpdateMessages" />
       <!-- 消息输入组件 -->
       <RoomChatInput ref="chatInputRef" :online-users="onlineUsers" @send-message="handleSendMessage"
         @select-emoji="handleSelectEmoji" @select-image="handleSelectImage" @send-red-packet="handleSendRedPacket" />
@@ -45,6 +44,23 @@ const vipStore = useVipStore();
 
 // 聊天室状态
 const messages = ref([]);
+// 消息窗口上限：超出后裁剪最旧的消息，防止长时间挂机时数组无界增长
+const MAX_MESSAGES = 500;
+let trimScheduled = false;
+// 追加消息：原地 push，避免每条消息全量拷贝整个数组；
+// 裁剪延到下一个 tick 执行，保证"新增消息"监听先看到净增长度
+const appendMessage = (msg) => {
+  messages.value.push(msg);
+  if (messages.value.length > MAX_MESSAGES && !trimScheduled) {
+    trimScheduled = true;
+    nextTick(() => {
+      trimScheduled = false;
+      if (messages.value.length > MAX_MESSAGES) {
+        messages.value.splice(0, messages.value.length - MAX_MESSAGES);
+      }
+    });
+  }
+};
 const currentPage = ref(1);
 const isLoadingMore = ref(false);
 const hasMoreMessages = ref(true);
@@ -105,7 +121,6 @@ const getCurrentBlacklist = () => {
 // 消息处理器映射
 const messageHandlers = {
   online: (data) => {
-    console.log("处理在线用户消息:", data);
     // 使用store更新数据，自动处理缓存
     chatroomStore.updateData(data);
     // 同步到本地ref
@@ -120,33 +135,14 @@ const messageHandlers = {
       const hasImgTag = /\<img[^>]+src=/.test(data.content);
       const containsGenUrlInContent = /https?:\/\/fishpi\.cn\/gen/.test(data.content || '');
       const containsGenUrlInMd = /https?:\/\/fishpi\.cn\/gen/.test(data.md || '');
-      // 优先处理“引用”场景：md 中包含引用头，渲染为嵌套 blockquote，并在内部替换特殊图片
-      let handledQuote = false;
-      if ((data.md || '').includes('引用')) {
-        try {
-          const md = data.md || '';
-          const rendered = renderNestedQuotesFromMd(md);
-          if (rendered && rendered.trim()) {
-            data.content = rendered;
-            handledQuote = true;
-          }
-        } catch (e) {
-          handledQuote = false;
-        }
-      }
-      if (!handledQuote) {
-        if (hasImgTag && containsGenUrlInContent) {
-          data.content = generateImageCardFromString(data.content);
-        } else if (containsGenUrlInMd) {
-          data.content = generateImageCardFromString(data.md);
-        }
-      }
 
-      messages.value = [
-        ...messages.value,
-        // { ...data, originalContent, isHistory: false, isSelf },
-        { ...data, isHistory: false, isSelf },
-      ];
+      if (hasImgTag && containsGenUrlInContent) {
+        data.content = replaceFishpiGenImgWithLink(data.content);
+      }
+      else if (containsGenUrlInMd) {
+        data.content = replaceFishpiGenImgWithLink(data.content);
+      }
+      appendMessage({ ...data, isHistory: false, isSelf });
     }
   },
   chatReaction: (data) => {
@@ -157,35 +153,34 @@ const messageHandlers = {
     messages.value[idx] = {
       ...old,
       reactionSummary: data.summary || old.reactionSummary || [],
-      // 这里只能确认“actor”更新了哪个表情；对当前用户而言，服务端会在下一次拉取时给 currentUserReaction
-      // 为了交互即时性：如果是自己触发，直接使用 actorReaction
+      // v3 表态事件直接携带当前账号的选择；旧版事件只带 actor 信息，
+      // 仅当 actor 是自己时才能即时确认
       currentUserReaction:
-        data.actorUserId === userStore.userInfo?.userId
-          ? data.actorReaction || ""
-          : old.currentUserReaction || "",
+        "currentUserReaction" in data
+          ? data.currentUserReaction || ""
+          : data.actorUserId === userStore.userInfo?.userId
+            ? data.actorReaction || ""
+            : old.currentUserReaction || "",
     };
   },
   barrager: (data) => {
     console.log("处理弹幕消息:", data);
     // 将弹幕消息添加到消息列表，包含完整的用户信息
-    messages.value = [
-      ...messages.value,
-      {
-        type: "barrager",
-        content: data.barragerContent,
-        time: new Date().getTime(),
-        _key: `barrager-${Date.now()}`,
-        isHistory: false,
-        isSelf: false,
-        userAvatarURL: data.userAvatarURL,
-        userAvatarURL20: data.userAvatarURL20,
-        userAvatarURL48: data.userAvatarURL48,
-        userAvatarURL210: data.userAvatarURL210,
-        userNickname: data.userNickname,
-        userName: data.userName,
-        barragerColor: data.barragerColor,
-      },
-    ];
+    appendMessage({
+      type: "barrager",
+      content: data.barragerContent,
+      time: new Date().getTime(),
+      _key: `barrager-${Date.now()}`,
+      isHistory: false,
+      isSelf: false,
+      userAvatarURL: data.userAvatarURL,
+      userAvatarURL20: data.userAvatarURL20,
+      userAvatarURL48: data.userAvatarURL48,
+      userAvatarURL210: data.userAvatarURL210,
+      userNickname: data.userNickname,
+      userName: data.userName,
+      barragerColor: data.barragerColor,
+    });
   },
   revoke: (data) => {
     console.log("处理撤回消息:", data);
@@ -201,19 +196,15 @@ const messageHandlers = {
     }
   },
   redPacketStatus: (data) => {
-    console.log("处理红包状态更新:", data);
     // 添加红包领取提示消息
-    messages.value = [
-      ...messages.value,
-      {
-        type: "red-packet-status",
-        content: `<div class=\"red-packet-status-message\">\n          <span class=\"receiver\">${data.whoGot}</span> 领取了 <span class=\"sender\">${data.whoGive}</span> 的红包\n        </div>`,
-        time: new Date().getTime(),
-        _key: `red-packet-status-${data.oId}-${Date.now()}`,
-        isHistory: false,
-        isSelf: false,
-      },
-    ];
+    appendMessage({
+      type: "red-packet-status",
+      content: `<div class=\"red-packet-status-message\">\n          <span class=\"receiver\">${data.whoGot}</span> 领取了 <span class=\"sender\">${data.whoGive}</span> 的红包\n        </div>`,
+      time: new Date().getTime(),
+      _key: `red-packet-status-${data.oId}-${Date.now()}`,
+      isHistory: false,
+      isSelf: false,
+    });
 
     // 更新原红包消息的状态
     const index = messages.value.findIndex((msg) => {
@@ -241,71 +232,78 @@ const messageHandlers = {
     }
   },
   discussChanged: (data) => {
-    console.log("处理话题变更:", data);
     // 更新当前话题
     currentTopic.value = data.newDiscuss;
     // 更新store中的话题
     chatroomStore.updateTopic(data.newDiscuss);
 
     // 添加话题变更提示消息
-    messages.value = [
-      ...messages.value,
-      {
-        type: "discuss-changed",
-        whoChanged: data.whoChanged,
-        newDiscuss: data.newDiscuss,
-        time: new Date().getTime(),
-        _key: `discuss-changed-${Date.now()}`,
-        isHistory: false,
-        isSelf: false,
-      },
-    ];
+    appendMessage({
+      type: "discuss-changed",
+      whoChanged: data.whoChanged,
+      newDiscuss: data.newDiscuss,
+      time: new Date().getTime(),
+      _key: `discuss-changed-${Date.now()}`,
+      isHistory: false,
+      isSelf: false,
+    });
   },
   customMessage: (data) => {
-    console.log("处理自定义消息:", data);
     // 将自定义消息添加到消息列表
-    messages.value = [
-      ...messages.value,
-      {
-        type: "custom-message",
-        content: data.message,
-        time: new Date().getTime(),
-        _key: `custom-message-${Date.now()}`,
-        isHistory: false,
-        isSelf: false,
-      },
-    ];
+    appendMessage({
+      type: "custom-message",
+      content: data.message,
+      time: new Date().getTime(),
+      _key: `custom-message-${Date.now()}`,
+      isHistory: false,
+      isSelf: false,
+    });
+  },
+  // v3 消息内容/卡片更新：按 oId 原位替换（列表中没有的按新消息插入）
+  messageUpdated: (data) => {
+    const idx = messages.value.findIndex((m) => m.oId === data.oId);
+    if (idx !== -1) {
+      const old = messages.value[idx];
+      messages.value[idx] = {
+        ...old,
+        ...data,
+        type: old.type,
+        isHistory: old.isHistory,
+        isSelf: data.userName === userStore.userInfo?.userName,
+      };
+    } else {
+      messageHandlers.msg(data);
+    }
+  },
+  // v3 缺口同步提示：丢弃旧缓存，重新同步当前消息窗口
+  syncRequired: () => {
+    messages.value = [];
+    currentPage.value = 1;
+    hasMoreMessages.value = true;
+    loadMessages(1);
   },
   // 可以根据需要添加其他消息类型的处理器
 };
 
-// 获取聊天节点
-const getChatNode = async () => {
-  try {
-    const response = await chatApi.getChatNode();
-    return response.data;
-  } catch (error) {
-    console.error("获取聊天节点失败:", error);
-    return null;
-  }
-};
-
-// 连接WebSocket
+// 连接WebSocket（通道常驻：本页只注册监听与在场状态，连接由首页统一维持）
 const connectWebSocket = async () => {
+  // 先注册监听，避免与常驻连接的建立时序竞争而漏帧
+  wsManager.on("message", handleMessage, "chat-room");
+  wsManager.setChatPresence(true);
+  // 进入聊天室主动刷新在线名单/话题（buildOnlineFrame 与消息分发内部已吞错，不阻塞连接）
+  wsManager.syncChatState("chat-room");
   try {
     // 先获取节点
     const response = await chatApi.getChatNode();
     if (!response.data) {
-      console.error("获取节点失败，无法建立WebSocket连接");
       return;
     }
 
-    // 使用获取到的节点URL直接建立连接
+    // v3 聊天室频道票据认证；已由首页建立时常驻复用（connect 对已开连接幂等）
     await wsManager.connect(response.data, {
       connectionId: "chat-room",
+      channel: "chat",
     });
-
-    wsManager.on("message", handleMessage, "chat-room");
   } catch (error) {
     console.error("WebSocket连接失败:", error);
   }
@@ -332,10 +330,7 @@ const handleMessage = (data) => {
     if (data.oId && data.content) {
       const isSelf = data.userName === userStore.userInfo?.userName;
       const originalContent = data.md || data.content || "";
-      messages.value = [
-        ...messages.value,
-        { ...data, originalContent, isSelf },
-      ];
+      appendMessage({ ...data, originalContent, isSelf });
     }
   }
 };
@@ -358,7 +353,16 @@ const loadMessages = async (page = 1) => {
         .reverse()
         .map((msg) => {
           try {
-            // const content = replaceSpecialImagesInHtmlContent(msg.content || '');
+            const hasImgTag = /\<img[^>]+src=/.test(msg.content);
+            const containsGenUrlInContent = /https?:\/\/fishpi\.cn\/gen/.test(msg.content || '');
+            const containsGenUrlInMd = /https?:\/\/fishpi\.cn\/gen/.test(msg.md || '');
+
+            if (hasImgTag && containsGenUrlInContent) {
+              msg.content = replaceFishpiGenImgWithLink(msg.content);
+            }
+            else if (containsGenUrlInMd) {
+              msg.content = replaceFishpiGenImgWithLink(msg.content);
+            }
             return {
               ...msg,
               content,
@@ -389,8 +393,8 @@ const loadMessages = async (page = 1) => {
         const scrollHeight = messageList.scrollHeight;
         const scrollTop = messageList.scrollTop;
 
-        // 将新消息添加到数组前面
-        messages.value = [...reversedMessages, ...messages.value];
+        // 将新消息添加到数组前面（原地前插，避免全量拷贝）
+        messages.value.unshift(...reversedMessages);
 
         // 在下一个渲染周期恢复滚动位置
         nextTick(() => {
@@ -422,8 +426,6 @@ const handleLoadMore = () => {
 
 // 处理发送消息
 const handleSendMessage = async (content) => {
-  console.log("发送消息!!!!!!!!!!!!!!!!!!!!!!!!",content);
-  
   if (!content || !content.trim()) return;
 
   try {
@@ -469,16 +471,24 @@ const handleSendRedPacket = async (redPacketData) => {
     const redPacketContent = JSON.stringify({
       msg,
       money,
-      count,
+      // 猜拳红包固定 1 份，不可修改
+      count: type === "rockPaperScissors" ? 1 : count,
       type,
       gesture,
       recivers: recivers || [],
     });
 
     const content = `[redpacket]${redPacketContent}[/redpacket]`;
-    await chatApi.sendMessage(content);
+    const res = await chatApi.sendMessage(content);
+    const points = res?.data?.principalPoints;
+    ElMessage.success(
+      points != null
+        ? `红包已发送，共扣除 ${points} 积分`
+        : "红包已发送"
+    );
   } catch (error) {
     console.error("发送红包失败:", error);
+    ElMessage.error(error?.msg || error?.message || "发送红包失败");
   }
 };
 
@@ -558,8 +568,6 @@ const handleUpdateMessages = (filteredMessages) => {
 
 // 定义账号切换处理函数
 const handleAccountSwitch = async () => {
-  // 断开旧的连接
-  wsManager.close("chat-room");
   // 清空消息列表
   messages.value = [];
   currentPage.value = 1;
@@ -600,365 +608,41 @@ const handleBlacklistUpdated = (event) => {
   }
 };
 
+// 获取关键提醒列表
 const getBells = () => {
   const savedBells = utools.dbStorage.getItem("fishpi_bells") || [];
   return savedBells;
 }
+// 将徽章链接图片表情 fishpi.cn/gen 的 <img> 标签替换为 <a> 链接，避免被转义后显示标签文本
+const replaceFishpiGenImgWithLink = (htmlstring) => {
+  if (typeof htmlstring !== 'string') return htmlstring;
 
-//从特殊图片链接字符串中解析参数
-const parseImageParams = (inputStr) => {
-  // 支持三种输入：Markdown 图片、HTML <img>、直接 URL 字符串
-  let url = null;
-  let title = null;
-  // Markdown
-  const mdMatch = inputStr.match(/!\[.*?\]\((https?[^)]+)\)/);
-  if (mdMatch) {
-    url = mdMatch[1];
-  }
-  // HTML <img>
-  if (!url) {
-    const htmlMatch = inputStr.match(/<img[^>]+src=["']([^"']+)["']/i);
-    if (htmlMatch) {
-      url = htmlMatch[1];
-      const titleMatch = inputStr.match(/<img[^>]+title=["']([^"']+)["']/i);
-      if (titleMatch) {
-        title = titleMatch[1];
-      }
-    }
-  }
-  // 直接 URL
-  if (!url && /^https?:\/\//.test(inputStr.trim())) {
-    url = inputStr.trim();
+  // 检测字符串中是否存在目标链接
+  if (!/https?:\/\/fishpi\.cn\/gen/i.test(htmlstring)) {
+    return htmlstring;
   }
 
-  if (!url) {
-    throw new Error('未找到有效的图片URL');
-  }
+  return htmlstring.replace(/<img\b[^>]*>/gi, (imgTag) => {
+    // 提取 img 的 src
+    const srcMatch = imgTag.match(
+      /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i
+    );
 
-  // 解析URL参数
-  const decodeHtmlEntities = (s) => String(s)
-    .replace(/&amp;/g, '&')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>');
+    if (!srcMatch) return imgTag;
 
-  const normalizedUrl = decodeHtmlEntities(url);
-  const urlObj = new URL(normalizedUrl);
-  const urlParams = new URLSearchParams(urlObj.search);
-  // 解析颜色参数：支持单色、逗号分隔多色或 auto
-  const parseColorParam = (raw) => {
-    if (!raw) return { value: null, values: null, isAuto: false };
-    const v = String(raw).trim();
-    if (!v) return { value: null, values: null, isAuto: false };
-    if (v.toLowerCase() === 'auto') return { value: 'auto', values: null, isAuto: true };
-    const parts = v.split(',').map(s => s.trim()).filter(Boolean);
-    const normalizeHex = (s) => s.startsWith('#') ? s : ('#' + s);
-    if (parts.length > 1) {
-      return { value: null, values: parts.map(normalizeHex), isAuto: false };
+    const src = srcMatch[1] ?? srcMatch[2] ?? srcMatch[3] ?? '';
+
+    // 只替换 fishpi.cn/gen 图片
+    if (!/^https?:\/\/fishpi\.cn\/gen/i.test(src)) {
+      return imgTag;
     }
-    return { value: normalizeHex(parts[0]), values: null, isAuto: false };
-  };
 
-  const backParsed = parseColorParam(urlParams.get('backcolor'));
-  const fontParsed = parseColorParam(urlParams.get('fontcolor'));
+    // 防止 src 中的双引号破坏 href 属性
+    const href = src.replace(/"/g, '&quot;');
 
-  return {
-    // 原有字段
-    imageUrl: urlParams.get('url'),
-    text: (() => { const t = urlParams.get('txt'); try { return t ? decodeURIComponent(t) : t; } catch { return t; } })(),
-    backgroundColor: backParsed.value, // 单色时为字符串；多色/auto时为 null
-    fontColor: fontParsed.value,       // 单色时为字符串；多色/auto时为 null
-    altText: "图片表情",
-    originalUrl: normalizedUrl,
-    title: title || '加辣',
-
-    // 新增字段
-    version: urlParams.get('ver') || '0.1',
-    way: urlParams.get('way') || 'bottom',
-    fontway: urlParams.get('fontway') || 'bottom',
-    shadow: parseFloat(urlParams.get('shadow')),
-    anime: parseFloat(urlParams.get('anime')),
-    border: parseInt(urlParams.get('border')),
-    barlen: parseInt(urlParams.get('barlen')),
-    fontsize: parseInt(urlParams.get('fontsize')),
-    barradius: parseInt(urlParams.get('barradius')),
-
-    // 颜色增强信息
-    backgroundColors: backParsed.values, // 多色时为数组，否则为 null
-    backgroundAuto: backParsed.isAuto,
-    fontColors: fontParsed.values,       // 多色时为数组，否则为 null
-    fontAuto: fontParsed.isAuto,
-  };
-}
-//重新生成特殊图片消息内容（兼容旧签名 + 新参数对象）
-const generateImageCard = (arg1, text, backgroundColor = '#F59B95', fontColor = '#f3f1f1', scale = 0.7) => {
-  const isNew = typeof arg1 === 'object' && arg1 !== null && 'imageUrl' in arg1;
-  const p = isNew
-    ? arg1
-    : {
-      imageUrl: arg1,
-      text,
-      backgroundColor,
-      fontColor,
-      scale,
-      title: '加辣',
-      version: '0.1',
-      way: 'bottom',
-      fontway: 'bottom',
-      shadow: 0,
-      anime: 0.7,
-      size: 48,
-      border: 10,
-      barlen: undefined,
-      fontsize: 18,
-      barradius: 80,
-      backgroundColors: null,
-      backgroundAuto: false,
-      fontColors: null,
-      fontAuto: false,
-    };
-
-  const toCssDirection = (dir) => {
-    const map = {
-      top: 'to top',
-      bottom: 'to bottom',
-      left: 'to left',
-      right: 'to right',
-      'top-left': 'to top left',
-      'top-right': 'to top right',
-      'bottom-left': 'to bottom left',
-      'bottom-right': 'to bottom right',
-    };
-    if (!dir) return 'to bottom';
-    if (/^\d+deg$/.test(dir)) return dir;
-    return map[dir] || 'to bottom';
-  };
-
-  const buildBackground = () => {
-    const dir = toCssDirection(p.way);
-    if (p.backgroundAuto) {
-      return `linear-gradient(${dir}, #ffecd2, #fcb69f)`;
-    }
-    if (Array.isArray(p.backgroundColors) && p.backgroundColors.length > 1) {
-      return `linear-gradient(${dir}, ${p.backgroundColors.join(', ')})`;
-    }
-    return p.backgroundColor || '#F59B95';
-  };
-
-  const buildFontStyles = () => {
-    const dir = toCssDirection(p.fontway);
-    if (p.fontAuto) {
-      return {
-        color: 'transparent',
-        bg: `linear-gradient(${dir}, #89f7fe, #66a6ff)`,
-      };
-    }
-    if (Array.isArray(p.fontColors) && p.fontColors.length > 1) {
-      return {
-        color: 'transparent',
-        bg: `linear-gradient(${dir}, ${p.fontColors.join(', ')})`,
-      };
-    }
-    return { color: p.fontColor || '#f3f1f1', bg: null };
-  };
-
-  const bg = buildBackground();
-  const font = buildFontStyles();
-  const figureHeight = Number.isFinite(p.size) ? `${p.size}px` : '48px';
-  const avatarSize = Number.isFinite(p.size) ? `${Math.max(24, Math.round(p.size * 0.98))}px` : '47px';
-  const padding = Number.isFinite(p.border) ? `${p.border}px` : '10px';
-  const boxShadowBlur = Number.isFinite(p.border) ? Math.max(6, 10 + p.border) : 10;
-  const shadowOpacity = Number.isFinite(p.shadow) ? Math.min(1, Math.max(0, p.shadow)) : 0.5;
-  const animationDuration = Number.isFinite(p.anime) ? p.anime : 0.7;
-  const captionFontSize = Number.isFinite(p.fontsize) ? `${p.fontsize}px` : '18px';
-  const captionRadius = Number.isFinite(p.barradius) ? `${p.barradius}px` : '80px';
-  const captionWidth = Number.isFinite(p.barlen) ? `${p.barlen}px` : 'auto';
-  const transformScale = Number.isFinite(p.scale) ? p.scale : 0.7;
-
-  const captionExtra = font.bg
-    ? `background: ${font.bg}; -webkit-background-clip: text; background-clip: text; color: transparent;`
-    : `color: ${font.color};`;
-
-  return `
-<figure style="
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    margin: 0;
-    line-height: 0;
-    background: ${bg};
-    padding: ${padding};
-    border-radius: ${captionRadius};
-    text-align: center;
-    box-shadow: rgba(0,0,0,${shadowOpacity}) 0px 0px ${boxShadowBlur}px;
-    position: relative;
-    height: ${figureHeight};
-    transform: scale(${transformScale});
-    transform-origin: left center;
-">
-    <img src="${p.imageUrl}" 
-         alt="${p.text}" 
-         title="${p.title || '加辣'}" 
-         style="
-            position: absolute;
-            width:${avatarSize};
-            height: ${avatarSize};
-            left:0px;
-            border-radius: 50%;
-            box-shadow: rgba(255, 254, 238, ${Math.min(1, 0.6 + shadowOpacity / 2)}) 0px 0px 10px;
-         ">
-    <figcaption style="
-        ${captionExtra}
-        font-family: sans-serif;
-        font-size: ${captionFontSize};
-        line-height: 1.2;
-        margin-left: calc(${avatarSize} - 5px);
-        opacity: 0;
-        transform: translateX(-30px);
-        animation: fadeSlideIn ${animationDuration}s ease-out 0.5s forwards;
-        display: inline-block;
-        min-width: ${captionWidth};
-        border-radius: ${captionRadius};
-        padding: 0 6px;
-    ">${p.text}</figcaption>
-</figure>
-  `.trim();
-}
-//根据输入字符串生成图片卡片内容
-const generateImageCardFromString = (inputStr) => {
-  const params = parseImageParams(inputStr);
-  return generateImageCard(params);
-}
-
-// 在完整 HTML 片段中将 fishpi 特殊图片 <img> 原位替换为 <figure>
-const replaceSpecialImagesInHtmlContent = (html) => {
-  if (!html) return html;
-  return html.replace(/<img[^>]+src=["'](https?:[^"']*fishpi\.cn\/gen[^"']*)["'][^>]*>/gi, (match) => {
-    try {
-      return generateImageCardFromString(match);
-    } catch (e) {
-      return match;
-    }
+    return `<a href="${href}">徽章链接图片表情</a>`;
   });
-};
-
-//将 Markdown 图片语法转换成可直接渲染的 HTML（兼容特殊图 + 普通图）
-const transformImagesInLine = (line) => {
-  if (!line) return line;
-
-  let replaced = line.replace(/!\[[^\]]*\]\((https?:[^)]+fishpi\.cn\/gen[^)]*)\)/g, (match) => {
-    try {
-      return generateImageCardFromString(match);
-    } catch (e) {
-      return match;
-    }
-  });
-
-  // 普通 Markdown 图片转成安全的 <img>，避免被 escape 后显示标签文本
-  replaced = replaced.replace(
-    /!\[([^\]]*)\]\((https?:[^\s)]+)(?:\s+"([^"]*)")?\)/g,
-    (_match, alt = "", src = "", title = "") => {
-      const safeAlt = escapeHtml(alt || "图片");
-      const safeTitle = escapeHtml(title || "");
-      const safeSrc = escapeHtml(src);
-      return `<img src="${safeSrc}" alt="${safeAlt}"${safeTitle ? ` title="${safeTitle}"` : ""}>`;
-    }
-  );
-
-  return replaced;
-};
-
-// 转义 HTML
-const escapeHtml = (s) => String(s)
-  .replace(/&/g, '&amp;')
-  .replace(/</g, '&lt;')
-  .replace(/>/g, '&gt;')
-  .replace(/\"/g, '&quot;')
-  .replace(/'/g, '&#39;');
-
-// 渲染引用头部 h5（##### 引用 @user [↩](url "title")）
-const renderQuoteHeader = (content) => {
-  const m = content.match(/^#{1,6}\s*引用\s*@([^\s\[]+)\s*\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)/);
-  if (!m) return null;
-  const user = m[1];
-  const link = m[2];
-  const memberUrl = user ? `https://fishpi.cn/member/${user}` : '#';
-  return `<h5>引用 @<a href="${memberUrl}" aria-label="${user}" rel="nofollow">${user}</a> <a href="${link}" title="跳转至原消息" rel="nofollow">↩</a></h5>`;
-};
-
-// 将包含多级 > 的 Markdown 引用转换为嵌套的 blockquote 结构，且在任意层内替换特殊图片
-const renderNestedQuotesFromMd = (md) => {
-  const full = String(md || '');
-  const headerIdx = full.search(/#{1,6}\s*引用\s*@/);
-  const lines = full.split('\n');
-  // 计算第一条以 > 开头的行的字符位置
-  let firstQuoteLineIdx = -1;
-  let pos = 0;
-  for (let li = 0; li < lines.length; li++) {
-    if (/^\s*>+/.test(lines[li])) { firstQuoteLineIdx = pos; break; }
-    pos += lines[li].length + 1; // +1 for the newline
-  }
-  // 计算起始：取最早出现的 引用头 或 > 行
-  let startIdx = -1;
-  if (headerIdx >= 0 && firstQuoteLineIdx >= 0) startIdx = Math.min(headerIdx, firstQuoteLineIdx);
-  else if (headerIdx >= 0) startIdx = headerIdx;
-  else startIdx = firstQuoteLineIdx; // may be -1
-
-  let leadRaw = '';
-  let quoteSegment = '';
-  if (startIdx >= 0) {
-    leadRaw = full.slice(0, startIdx).trim();
-    quoteSegment = full.slice(startIdx);
-  } else {
-    // 没有引用，仅正文
-    return full.trim() ? `p${escapeHtml(full.trim())}p` : '';
-  }
-
-  const qLines = quoteSegment.split('\n');
-  let htmlParts = [];
-  let currentLevel = 0;
-  // 如果开头就是“##### 引用 @...”而非 > 行，先渲染 header 行
-  const firstLine = qLines[0] || '';
-  const firstHeader = renderQuoteHeader(firstLine.trim());
-  let qStart = 0;
-  if (firstHeader) {
-    htmlParts.push(firstHeader);
-    qStart = 1;
-  }
-  // 从 qStart 开始处理 > 引用行
-  for (let i = qStart; i < qLines.length; i++) {
-    const line = qLines[i];
-    const m = line.match(/^\s*(>+)\s?(.*)$/);
-    if (!m) { continue; }
-    const level = m[1].length;
-    const content = m[2];
-    if (level > currentLevel) {
-      for (let k = 0; k < level - currentLevel; k++) htmlParts.push('<blockquote>');
-    } else if (level < currentLevel) {
-      for (let k = 0; k < currentLevel - level; k++) htmlParts.push('</blockquote>');
-    }
-    currentLevel = level;
-    const trimmed = content.trim();
-    const headerHtml = renderQuoteHeader(trimmed);
-    if (headerHtml) {
-      htmlParts.push(headerHtml);
-    } else {
-      const replaced = transformImagesInLine(trimmed);
-      if (replaced === trimmed) {
-        const safe = escapeHtml(trimmed);
-        if (safe.trim()) htmlParts.push(`<p>${safe}</p>`);
-      } else {
-        htmlParts.push(`<p>${replaced}</p>`);
-      }
-    }
-  }
-  for (let k = 0; k < currentLevel; k++) htmlParts.push('</blockquote>');
-
-  const leadHtml = leadRaw ? `<p>${escapeHtml(leadRaw)}</p>` : '';
-  return leadHtml + htmlParts.join('');
-};
-
+}
 
 onMounted(async () => {
   // 先确保从接口 / 本地缓存中加载 VIP 信息
@@ -968,9 +652,8 @@ onMounted(async () => {
     console.warn("加载 VIP 信息失败：", e);
   }
 
-  vipUserList.value = vipStore.vipProfile;
-  console.log("vipUserList", vipUserList.value);
- 
+  vipUserList.value = vipStore.vipProfile || [];
+
   // 初始化聊天室store
   chatroomStore.init();
 
@@ -1000,7 +683,9 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
-  wsManager.close("chat-room");
+  // 常驻聊天室通道保留，仅移除本页监听并退出在场状态
+  wsManager.off("message", handleMessage, "chat-room");
+  wsManager.setChatPresence(false);
   // 移除事件监听
   window.removeEventListener("fishpi:account-switched", handleAccountSwitch);
   window.removeEventListener(

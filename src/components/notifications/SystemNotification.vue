@@ -2,6 +2,7 @@
   <BaseNotification
     :notification="notification"
     @mark-as-read="handleMarkAsRead"
+    @click="handleArticleJump()"
   >
     <div class="notification-message" v-html="notification.description"></div>
     <div class="notification-meta">
@@ -16,6 +17,7 @@
 <script setup>
 import { defineProps, defineEmits } from "vue";
 import BaseNotification from "./BaseNotification.vue";
+import { BASE_URL } from "../../api/config";
 
 const props = defineProps({
   notification: {
@@ -28,6 +30,18 @@ const emit = defineEmits(["mark-as-read"]);
 
 const handleMarkAsRead = (oId) => {
   emit("mark-as-read", oId);
+};
+
+// 系统通知含 article 时，点击用系统域名拼接 url 组成链接跳转
+const handleArticleJump = () => {
+  const { article, url } = props.notification;
+  if (!article || !url) return;
+  console.log("handleArticleJump", utools);
+  try {
+    utools.shellOpenExternal(url);
+  } catch (error) {
+    console.error("Invalid URL:", error);
+  }
 };
 
 const formatTime = (time) => {
@@ -51,6 +65,7 @@ const formatTime = (time) => {
 
   return `${year}-${month}-${day} ${hour}:${minute}`;
 };
+
 </script>
 
 <style scoped>
@@ -92,6 +107,7 @@ const formatTime = (time) => {
   background: var(--hover-bg);
   border-radius: 8px;
   margin: 8px 0;
+  cursor: pointer;
 }
 
 .notification-message :deep(p) {
