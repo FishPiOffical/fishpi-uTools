@@ -783,6 +783,7 @@ const handleOpenMoYuWindow = async () => {
       autoClose: false,
     });
 
+
     ElMessage({
       message: "摸鱼小窗已开启",
       type: "success",

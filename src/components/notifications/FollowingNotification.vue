@@ -6,13 +6,13 @@
     <div class="notification-header">
       <img
         v-if="!notification.deleted"
-        :src="notification.thumbnailURL"
+        :src="notification.article.author.userAvatarURL"
         :alt="notification.authorName"
         class="user-avatar"
       />
       <div class="user-info">
         <span class="user-name" v-if="!notification.deleted">{{
-          notification.authorName
+          notification.article.author.userNickname? notification.article.author.userNickname+"("+notification.article.author.userName+")" : notification.article.author.userName
         }}</span>
         <span class="user-name deleted" v-else>未知用户</span>
         <span class="user-action">发布了新文章</span>
@@ -36,7 +36,7 @@
           :key="tag.oId"
           class="tag"
         >
-          <img :src="tag.tagIconPath" :alt="tag.tagTitle" class="tag-icon" />
+          <img v-if="tag.tagIconPath" :src="tag.tagIconPath" :alt="tag.tagTitle" class="tag-icon" />
           {{ tag.tagTitle }}
         </span>
       </div>
@@ -167,6 +167,7 @@ const formatTime = (time) => {
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 8px;
+  
 }
 
 .tag {
@@ -174,7 +175,7 @@ const formatTime = (time) => {
   align-items: center;
   gap: 4px;
   padding: 2px 8px;
-  background: var(--hover-bg);
+  background: #f1a5a573;
   border-radius: 4px;
   font-size: 12px;
   color: var(--primary-color);

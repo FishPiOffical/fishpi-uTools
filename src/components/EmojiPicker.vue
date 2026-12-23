@@ -19,7 +19,21 @@
         </span>
       </div>
       <div v-else-if="currentTab === 'packs'" class="emoji-pack-grid-wrapper">
-        <div class="emoji-pack-grid">
+        <div class="emoji-group-tabs" @wheel="handleGroupWheel">
+          <span
+            v-for="group in groups"
+            :key="group.id"
+            :class="[
+              'emoji-group-chip',
+              { active: group.id === activeGroupId },
+            ]"
+            :title="group.name"
+            @click="switchGroup(group.id)"
+          >
+            {{ group.name }}
+          </span>
+        </div>
+        <div class="emoji-pack-grid" @scroll="handlePacksScroll">
           <div class="emoji-pack-item upload-btn" @click="handleUpload">
             <i class="fas fa-plus"></i>
             <span>添加表情包</span>
@@ -38,6 +52,26 @@
               <i class="fas fa-trash"></i>
             </div>
           </div>
+          <div v-if="packsLoading" class="emoji-pack-status">
+            <i class="fas fa-spinner fa-spin"></i>
+            <span>加载中...</span>
+          </div>
+          <div
+            v-else-if="!packsHasMore && emotionPacks.length"
+            class="emoji-pack-status"
+          >
+            共 {{ packsTotal || emotionPacks.length }} 张
+          </div>
+          <div
+            v-else-if="!emotionPacks.length && !groups.length"
+            class="emoji-pack-status"
+          >
+            暂无分组，添加表情后自动创建
+          </div>
+          <div v-else-if="!emotionPacks.length" class="emoji-pack-status">
+            暂无表情
+          </div>
+          <div v-else class="emoji-pack-status">滚动到底加载更多</div>
         </div>
       </div>
       <div
@@ -141,9 +175,17 @@ const tabs = [
 
 const currentTab = ref("default");
 const defaultEmotions = ref([]);
-const emotionPacks = ref([]);
 const searchKeyword = ref("");
-const allGroupId = ref("");
+
+// 我的收藏：按分组显示 + 分页（p/size/total/pageCount，order=newest 倒序）
+const groups = ref([]);
+const activeGroupId = ref("");
+const emotionPacks = ref([]);
+const packsPage = ref(1);
+const packsPageCount = ref(0);
+const packsTotal = ref(0);
+const packsLoading = ref(false);
+const packsHasMore = computed(() => packsPage.value < packsPageCount.value);
 
 // 在线表情包搜索相关
 const onlineSearchKeyword = ref("");
@@ -166,7 +208,11 @@ watch(onlineSearchKeyword, (newVal, oldVal) => {
 // 监听tab切换
 watch(currentTab, (newTab) => {
   if (newTab === "packs") {
-    fetchEmotionPacks();
+    if (!groups.value.length) {
+      fetchGroups();
+    } else {
+      loadGroupEmojis(true);
+    }
   }
   if (newTab === "search") {
     onlineSearchKeyword.value = "表情包";
@@ -186,25 +232,104 @@ const fetchDefaultEmotions = async () => {
   }
 };
 
-// 获取表情包列表
-const fetchEmotionPacks = async () => {
+// 获取表情分组（"全部"排最前，分组多时继续翻页补齐）
+const fetchGroups = async () => {
   try {
-    allGroupId.value = await emojiApi.getAllGroupId();
-    if (!allGroupId.value) return;
-    const res = await emojiApi.getGroupEmojis(allGroupId.value);
-    if (res.code === 0) {
-      const list = res.data || [];
-      const arr = Array.isArray(list) ? list : [];
-      emotionPacks.value = arr
-        .map((it, index) => {
-          const cover = it.url || it.cover || it.emojiURL || it.src || it.imageURL;
-          const id = it.emojiId || it.id || it.oId || it.emojiOId || index;
-          return cover ? { id, cover, raw: it } : null;
-        })
-        .filter(Boolean);
+    const first = await emojiApi.getGroups(1, 50);
+    if (first.code !== 0) return;
+    let list = Array.isArray(first.data) ? [...first.data] : [];
+    const pageCount = first.pagination?.pageCount || 1;
+    for (let p = 2; p <= pageCount && p <= 5; p++) {
+      const more = await emojiApi.getGroups(p, 50);
+      if (more.code === 0 && Array.isArray(more.data)) {
+        list = list.concat(more.data);
+      }
     }
+    groups.value = [
+      ...list.filter((g) => g.type === 1),
+      ...list.filter((g) => g.type !== 1),
+    ];
+    if (
+      groups.value.length &&
+      !groups.value.some((g) => String(g.id) === String(activeGroupId.value))
+    ) {
+      activeGroupId.value = groups.value[0].id;
+    }
+    await loadGroupEmojis(true);
+  } catch (error) {
+    console.error("获取表情分组失败:", error);
+  }
+};
+
+// 切换分组
+const switchGroup = (id) => {
+  if (String(id) === String(activeGroupId.value)) return;
+  activeGroupId.value = id;
+  loadGroupEmojis(true);
+};
+
+// 分组标签横向溢出滚动：竖向滚轮转为横向滚动
+const handleGroupWheel = (e) => {
+  const el = e.currentTarget;
+  if (el.scrollWidth > el.clientWidth) {
+    el.scrollLeft += e.deltaY;
+  }
+};
+
+// 加载当前分组表情；reset=true 取第一页，false 触底追加下一页
+const loadGroupEmojis = async (reset = false) => {
+  const groupId = activeGroupId.value;
+  if (!groupId || packsLoading.value) return;
+  if (!reset && !packsHasMore.value) return;
+  packsLoading.value = true;
+  const nextPage = reset ? 1 : packsPage.value + 1;
+  try {
+    const res = await emojiApi.getGroupEmojis(groupId, {
+      p: nextPage,
+      size: 50,
+      order: "newest",
+    });
+    // 分组已切换时丢弃过期响应
+    if (String(groupId) !== String(activeGroupId.value)) return;
+    if (res.code !== 0) return;
+    const arr = Array.isArray(res.data) ? res.data : [];
+    const mapped = arr
+      .map((it, index) => {
+        const cover =
+          it.url || it.cover || it.emojiURL || it.src || it.imageURL;
+        const id = it.id || it.oId || it.emojiOId || `${nextPage}-${index}`;
+        return cover ? { id, cover, raw: it } : null;
+      })
+      .filter(Boolean);
+    if (reset) {
+      emotionPacks.value = mapped;
+    } else {
+      const seen = new Set(emotionPacks.value.map((p) => String(p.id)));
+      emotionPacks.value = [
+        ...emotionPacks.value,
+        ...mapped.filter((m) => !seen.has(String(m.id))),
+      ];
+    }
+    const pg = res.pagination || {};
+    packsPage.value = pg.p || nextPage;
+    packsPageCount.value = pg.pageCount || packsPage.value;
+    packsTotal.value = pg.total ?? emotionPacks.value.length;
   } catch (error) {
     console.error("获取表情包失败:", error);
+  } finally {
+    packsLoading.value = false;
+  }
+};
+
+// 表情包网格触底加载下一页
+const handlePacksScroll = (e) => {
+  const el = e.target;
+  if (
+    el.scrollTop + el.clientHeight >= el.scrollHeight - 10 &&
+    !packsLoading.value &&
+    packsHasMore.value
+  ) {
+    loadGroupEmojis(false);
   }
 };
 
@@ -222,7 +347,7 @@ const selectEmoji = (emoji) => {
   emit("close");
 };
 
-// 选择表情包
+// 选择表情包：图片表情插入输入框（不直接发送），可配文字后手动发送
 const selectEmotionPack = (pack) => {
   emit("select", pack);
   emit("close");
@@ -240,13 +365,17 @@ const handleUpload = () => {
         if (uploadRes.code === 0 && uploadRes.data.succMap) {
           const newUrl = uploadRes.data.succMap[file.name];
           if (newUrl) {
-            const groupId = allGroupId.value || (await emojiApi.getAllGroupId());
-            if (!groupId) {
-              ElMessage.error("未找到“全部”表情分组");
-              return;
+            // 添加到当前查看的分组（自定义分组会自动同步到"全部"）；
+            // 尚无分组时登记到"全部"分组（服务端自动创建）
+            const groupId = activeGroupId.value;
+            if (groupId) {
+              await emojiApi.addUrlEmoji(groupId, newUrl, { sort: 0 });
+              await loadGroupEmojis(true);
+            } else {
+              await emojiApi.uploadUrl(newUrl);
+              await fetchGroups();
             }
-            await emojiApi.addUrlEmoji(groupId, newUrl, { sort: 0 });
-            await fetchEmotionPacks();
+            ElMessage.success("表情添加成功");
           }
         }
       } catch (error) {
@@ -260,10 +389,11 @@ const handleUpload = () => {
 
 const handleDelete = async (pack) => {
   try {
-    const groupId = allGroupId.value || (await emojiApi.getAllGroupId());
+    // 按当前查看的分组移出（"全部"分组移出会同步移出所有分组）
+    const groupId = activeGroupId.value || (await emojiApi.getAllGroupId());
     if (!groupId) return;
     await emojiApi.removeEmoji(groupId, pack.id);
-    await fetchEmotionPacks();
+    await loadGroupEmojis(true);
   } catch (error) {
     console.error("删除表情包失败:", error);
   }
@@ -337,7 +467,7 @@ const handleOnlineScroll = (e) => {
 
 onMounted(() => {
   fetchDefaultEmotions();
-  fetchEmotionPacks();
+  fetchGroups();
 });
 </script>
 
@@ -464,15 +594,76 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  min-height: 0;
+}
+.emoji-group-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 2px 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  flex-shrink: 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-color) transparent;
+}
+
+.emoji-group-tabs::-webkit-scrollbar {
+  display: block;
+  height: 4px;
+}
+
+.emoji-group-tabs::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.emoji-group-tabs::-webkit-scrollbar-thumb {
+  background: var(--border-color);
+  border-radius: 2px;
+}
+.emoji-group-chip {
+  cursor: pointer;
+  flex-shrink: 0;
+  font-size: 12px;
+  line-height: 1;
+  padding: 5px 10px;
+  border-radius: 999px;
+  color: var(--sub-text-color);
+  background: var(--hover-bg);
+  border: 1px solid var(--border-color);
+  transition: all 0.2s;
+}
+.emoji-group-chip:hover {
+  color: var(--primary-color);
+}
+.emoji-group-chip.active {
+  color: var(--button-text);
+  background: var(--primary-color);
+  border-color: var(--primary-color);
 }
 .emoji-pack-grid {
   display: grid;
+  margin-top: 8px;
   grid-template-columns: repeat(4, 1fr);
   gap: 8px;
   width: 100%;
-  max-height: 210px;
+  /* 滚动容器的 flex 自动最小尺寸为 0，会被压塌导致图片高度变 0；
+     flex-shrink: 0 禁止压缩，保留 overflow-y 供触底加载 */
+  flex-shrink: 0;
+  max-height: 175px;
   overflow-y: auto;
   box-sizing: border-box;
+}
+.emoji-pack-status {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 0 4px;
+  font-size: 12px;
+  color: var(--sub-text-color);
 }
 .emoji-pack-item {
   cursor: pointer;
@@ -480,6 +671,7 @@ onMounted(() => {
   overflow: hidden;
   transition: transform 0.3s;
   position: relative;
+  aspect-ratio: 1;
 }
 .emoji-pack-item img {
   width: 100%;

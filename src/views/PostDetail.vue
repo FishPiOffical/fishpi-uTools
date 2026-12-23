@@ -92,157 +92,7 @@
         <template v-else>
           <div class="comment-list">
 
-            <div v-for="comment in comments" :ref="setcommentRef" :key="comment.oId"
-              :data-id="comment.commentOriginalCommentId" class="comment-item">
-              <div class="comment-header">
-                <img :src="comment.commentAuthorThumbnailURL" :alt="comment.commentAuthorName" class="comment-avatar" />
-                <div class="comment-info">
-                  <div class="comment-author-info">
-                    <span class="comment-author">{{
-                      comment.commentAuthorNickName ?
-                        comment.commentAuthorNickName + ' (' + comment.commentAuthorName + ')' :
-                        comment.commentAuthorName
-                    }}</span>
-                    <span v-if="comment.commentAuthorId === article.articleAuthorId" class="author-tag">作者</span>
-                    <div class="user-metals" v-if="comment.sysMetal && comment.sysMetal.length > 0">
-                      <img v-for="metal in comment.sysMetal" :key="metal.name"
-                        :src="metal.attr.split('url=')[1].split('&')[0]" :title="metal.description"
-                        class="user-metal" />
-                    </div>
-                  </div>
-                  <span class="comment-time">{{ comment.timeAgo }}</span>
-                </div>
-              </div>
-
-              <div class="comment-content" v-html="comment.commentContent"></div>
-
-              <div
-                class="comment-reactions"
-                v-if="Array.isArray(comment.reactionSummary) && comment.reactionSummary.length > 0"
-              >
-                <EmojiReactionBar
-                  :summary="comment.reactionSummary"
-                  picker-trigger="none"
-                  @react="(value) => handleReactComment(comment, value)"
-                />
-              </div>
-
-              <div class="comment-actions">
-                <button class="action-btn" :class="{ active: comment.commentVote === 1 }"
-                  @click="handleCommentUpvote(comment)">
-                  <i class="far fa-thumbs-up"></i>
-                  <span class="count">{{ comment.commentGoodCnt || 0 }}</span>
-                </button>
-                <button class="action-btn" :class="{ active: comment.commentThankStatus === 1 }"
-                  @click="handleCommentThank(comment)">
-                  <i class="far fa-heart"></i>
-                  <span class="count">{{ comment.commentThankCnt || 0 }}</span>
-                </button>
-                <button class="action-btn" @click="handleReply(comment)">
-                  <i class="far fa-comment"></i>
-                </button>
-                <el-popover
-                  v-if="comment.oId"
-                  placement="bottom-end"
-                  trigger="manual"
-                  :visible="openCommentReactionPickerId === comment.oId"
-                  @update:visible="(v) => (openCommentReactionPickerId = v ? comment.oId : null)"
-                  :width="340"
-                  popper-class="emoji-reaction-popper"
-                >
-                  <template #reference>
-                    <button
-                      type="button"
-                      class="reaction-fab"
-                      title="贴表情"
-                      @click.stop="toggleCommentReactionPicker(comment.oId)"
-                    >
-                      🙂
-                    </button>
-                  </template>
-                  <EmojiReactionPicker @select="(value) => handleSelectCommentReaction(comment, value)" />
-                </el-popover>
-              </div>
-
-              <!-- 回复列表 -->
-              <div v-if="comment.replies && comment.replies.length > 0" class="reply-list">
-                <div v-for="reply in comment.replies" :key="reply.oId" class="reply-item">
-                  <div class="reply-header">
-                    <img :src="reply.commentAuthorThumbnailURL" :alt="reply.commentAuthorName" class="reply-avatar" />
-                    <div class="reply-info">
-                      <div class="reply-author-info">
-                        <span class="reply-author">{{
-                          reply.commentAuthorNickName ?
-                            reply.commentAuthorNickName + ' (' + reply.commentAuthorName + ')' :
-                            reply.commentAuthorName
-                        }}</span>
-                        <span v-if="
-                          reply.commentAuthorId === article.articleAuthorId
-                        " class="author-tag">作者</span>
-                        <div class="user-metals" v-if="reply.sysMetal && reply.sysMetal.length > 0">
-                          <img v-for="metal in reply.sysMetal" :key="metal.name"
-                            :src="metal.attr.split('url=')[1].split('&')[0]" :title="metal.description"
-                            class="user-metal" />
-                        </div>
-                      </div>
-                      <span class="reply-time">{{ reply.timeAgo }}</span>
-                    </div>
-                  </div>
-
-                  <div class="reply-content" v-html="reply.commentContent"></div>
-
-                  <div
-                    class="reply-reactions"
-                    v-if="Array.isArray(reply.reactionSummary) && reply.reactionSummary.length > 0"
-                  >
-                    <EmojiReactionBar
-                      :summary="reply.reactionSummary"
-                      picker-trigger="none"
-                      @react="(value) => handleReactComment(reply, value)"
-                    />
-                  </div>
-
-                  <div class="reply-actions">
-                    <button class="action-btn" :class="{ active: reply.commentVote === 1 }"
-                      @click="handleCommentUpvote(reply)">
-                      <i class="far fa-thumbs-up"></i>
-                      <span class="count">{{ reply.commentGoodCnt || 0 }}</span>
-                    </button>
-                    <button class="action-btn" :class="{ active: reply.commentThankStatus === 1 }"
-                      @click="handleCommentThank(reply)">
-                      <i class="far fa-heart"></i>
-                      <span class="count">{{
-                        reply.commentThankCnt || 0
-                      }}</span>
-                    </button>
-                    <button class="action-btn" @click="handleReply(reply)">
-                      <i class="far fa-comment"></i>
-                    </button>
-                    <el-popover
-                      v-if="reply.oId"
-                      placement="bottom-end"
-                      trigger="manual"
-                      :visible="openCommentReactionPickerId === reply.oId"
-                      @update:visible="(v) => (openCommentReactionPickerId = v ? reply.oId : null)"
-                      :width="340"
-                      popper-class="emoji-reaction-popper"
-                    >
-                      <template #reference>
-                        <button
-                          type="button"
-                          class="reaction-fab"
-                          title="贴表情"
-                          @click.stop="toggleCommentReactionPicker(reply.oId)"
-                        >
-                          🙂
-                        </button>
-                      </template>
-                      <EmojiReactionPicker @select="(value) => handleSelectCommentReaction(reply, value)" />
-                    </el-popover>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <CommentItem v-for="comment in comments" :key="comment.oId" :comment="comment" :depth="0" />
           </div>
         </template>
       </div>
@@ -251,7 +101,7 @@
       <el-dialog v-model="showCommentDialog" :title="replyTo
         ? `回复 @${replyTo.commentAuthorNickName ?
           replyTo.commentAuthorNickName + ' (' + replyTo.commentAuthorName + ')' :
-          replyTo.commentAuthorNickName
+          replyTo.commentAuthorName
         }`
         : '发表评论'
         " width="500px" :close-on-click-modal="false" @open="handleDialogOpen" @close="handleDialogClose">
@@ -313,7 +163,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, watch, nextTick, reactive } from "vue";
+import { ref, onMounted, onUnmounted, watch, nextTick, reactive, computed, provide } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { articleApi } from "../api";
 import { ElMessage, ElMessageBox } from "element-plus";
@@ -322,7 +172,7 @@ import VueEasyLightbox from "vue-easy-lightbox";
 import { userApi } from "../api";
 import EmojiPicker from "../components/EmojiPicker.vue";
 import EmojiReactionBar from "../components/EmojiReactionBar.vue";
-import EmojiReactionPicker from "../components/EmojiReactionPicker.vue";
+import CommentItem from "../components/CommentItem.vue";
 import { useUserStore } from "../stores/user";
 import wsManager from "../utils/websocket";
 
@@ -346,7 +196,6 @@ const article = ref(null);
 const loading = ref(true);
 const error = ref(null);
 const containerRef = ref(null);
-const commentRef = ref([]);
 
 // 评论相关状态
 const comments = ref([]);
@@ -357,7 +206,6 @@ const replyTo = ref(null);
 const isSubmitting = ref(false);
 const commentAnonymous = ref(false);
 const commentVisible = ref(false);
-const userCommentViewMode = ref(1);
 
 // 添加评论弹窗控制变量
 const showCommentDialog = ref(false);
@@ -382,29 +230,17 @@ const toggleCommentReactionPicker = (commentId) => {
   openCommentReactionPickerId.value =
     openCommentReactionPickerId.value === commentId ? null : commentId;
 };
-const handleSelectCommentReaction = async (comment, value) => {
-  await handleReactComment(comment, value);
-  openCommentReactionPickerId.value = null;
-};
-
-const setcommentRef = (el) => {
-  if (el) {
-    commentRef.value.push(el)
-  }
-}
-
-// 跳转到评论
+// 滚动定位到评论/回复（通知深链 ?commentId=）
 const scrollToComment = (cId) => {
-  console.log('cid,', cId)
-  const commentEl = commentRef.value.find(item => item.id === cId)
-  console.log('全部评论节点', commentRef.value)
-  console.log('评论节点', commentEl)
-  commentEl.scrollIntoView({
-    behavior: 'smooth',
-    block: 'center'
+  nextTick(() => {
+    const el = Array.from(
+      document.querySelectorAll("[data-comment-id]")
+    ).find((n) => n.getAttribute("data-comment-id") === String(cId));
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
   });
-
-}
+};
 
 const fetchArticleDetail = async () => {
   const articleId = route.params.id;
@@ -426,6 +262,8 @@ const fetchArticleDetail = async () => {
       connectArticleChannel(article.value.oId);
       // 文章加载完成后立即获取评论
       await fetchComments();
+      // 通知深链：定位到指定评论/回复
+      if (commentId) scrollToComment(commentId);
     } else {
       error.value = new Error(response.msg || "获取帖子详情失败");
       article.value = null;
@@ -439,13 +277,27 @@ const fetchArticleDetail = async () => {
   }
 };
 
+// article.changed 信号（v3 只发变更信号不带内容）：重读文章与评论状态
+const refreshArticleState = async () => {
+  try {
+    const response = await articleApi.getArticleDetail(route.params.id);
+    if (response.code === 0 && response.data && response.data.article) {
+      article.value = response.data.article;
+    }
+    await fetchComments();
+  } catch (e) {
+    console.warn("刷新文章状态失败:", e);
+  }
+};
+
 const connectArticleChannel = async (articleId) => {
   if (!articleId) return;
   const connectionId = `article-${articleId}`;
   articleChannelConnectionId.value = connectionId;
   try {
-    await wsManager.connect("wss://fishpi.cn/article-channel", {
+    await wsManager.connect("wss://fishpi.cn/api/v3/realtime", {
       connectionId,
+      channel: "article",
       params: { articleId },
     });
     wsManager.on("message", handleArticleChannelMessage, connectionId);
@@ -457,6 +309,11 @@ const connectArticleChannel = async (articleId) => {
 
 const handleArticleChannelMessage = (data) => {
   if (!data || !data.type) return;
+
+  if (data.type === "articleChanged") {
+    refreshArticleState();
+    return;
+  }
 
   if (data.type === "articleReaction") {
     if (article.value && data.articleId === article.value.oId) {
@@ -473,23 +330,20 @@ const handleArticleChannelMessage = (data) => {
     const commentId = data.commentId;
     if (!commentId) return;
 
-    for (const c of comments.value || []) {
-      if (c.oId === commentId) {
-        c.reactionSummary = data.summary || c.reactionSummary || [];
-        if (data.actorUserId === userStore.userInfo?.userId) {
-          c.currentUserReaction = data.actorReaction || "";
-        }
-        return;
+    // 递归查找任意深度的评论/回复（多级回复树）
+    const findCommentInTree = (list, id) => {
+      for (const c of list || []) {
+        if (c.oId === id) return c;
+        const hit = findCommentInTree(c.replies, id);
+        if (hit) return hit;
       }
-      if (Array.isArray(c.replies)) {
-        const r = c.replies.find((x) => x.oId === commentId);
-        if (r) {
-          r.reactionSummary = data.summary || r.reactionSummary || [];
-          if (data.actorUserId === userStore.userInfo?.userId) {
-            r.currentUserReaction = data.actorReaction || "";
-          }
-          return;
-        }
+      return null;
+    };
+    const target = findCommentInTree(comments.value, commentId);
+    if (target) {
+      target.reactionSummary = data.summary || target.reactionSummary || [];
+      if (data.actorUserId === userStore.userInfo?.userId) {
+        target.currentUserReaction = data.actorReaction || "";
       }
     }
   }
@@ -536,48 +390,50 @@ const fetchComments = async () => {
     commentError.value = null;
     const response = await articleApi.getArticleComments(article.value.oId);
     if (response.code === 0) {
-      // 处理评论数据，将回复归类到对应的评论下
-      const commentsMap = new Map();
+      // 处理评论数据，按 parentId 挂到直接父评论下形成多级回复树
+      const commentsMap = new Map(); // 顶层评论
+      const byId = new Map(); // 全量索引：归类时查找父评论用
       const commentsData = response.data.articleComments || [];
 
       // 先处理所有评论
       commentsData.forEach((comment) => {
-        // 所有评论都先作为主评论处理
-        commentsMap.set(comment.oId, {
+        const entry = {
           ...comment,
           replies: [],
-        });
+        };
+        commentsMap.set(comment.oId, entry);
+        byId.set(comment.oId, entry);
       });
 
-      // 再处理回复关系
+      // 再按 parentId 挂到直接父评论下（多级嵌套）
       commentsData.forEach((comment) => {
-        if (comment.commentOriginalCommentId) {
-          // 如果是回复，从主评论列表中移除，并添加到对应主评论的replies中
-          const parentComment = commentsMap.get(
-            comment.commentOriginalCommentId
-          );
-          if (parentComment) {
-            parentComment.replies.push(comment);
-            commentsMap.delete(comment.oId); // 从主评论列表中移除
-          }
+        const parentId = comment.commentOriginalCommentId;
+        if (!parentId) return;
+        const parent = byId.get(parentId);
+        // 父评论缺失（已删除）或自引用时保持顶层展示
+        if (!parent || parent.oId === comment.oId) return;
+        // 防御脏数据成环：沿父链上溯若遇到自己则不挂载（保持顶层）
+        let p = parent;
+        let guard = 0;
+        while (p && guard++ < commentsData.length) {
+          if (p.oId === comment.oId) return;
+          p = byId.get(p.commentOriginalCommentId);
         }
+        parent.replies.push(byId.get(comment.oId));
+        commentsMap.delete(comment.oId); // 从主评论列表中移除
       });
 
-      // 转换为数组并按时间排序
+      // 顶层按时间倒序，每级回复按时间正序（递归到任意深度）
+      const sortReplies = (list) => {
+        list.sort(
+          (a, b) => new Date(a.commentCreateTime) - new Date(b.commentCreateTime)
+        );
+        list.forEach((c) => sortReplies(c.replies));
+      };
       const sortedComments = Array.from(commentsMap.values()).sort((a, b) => {
         return new Date(b.commentCreateTime) - new Date(a.commentCreateTime);
       });
-
-      // 对每个评论的回复也进行时间排序
-      sortedComments.forEach((comment) => {
-        if (comment.replies && comment.replies.length > 0) {
-          comment.replies.sort((a, b) => {
-            return (
-              new Date(a.commentCreateTime) - new Date(b.commentCreateTime)
-            );
-          });
-        }
-      });
+      sortedComments.forEach((comment) => sortReplies(comment.replies));
 
       // 更新响应式数据
       comments.value = sortedComments;
@@ -980,6 +836,11 @@ const handleCommentUpvote = async (comment) => {
 
 // 处理评论感谢
 const handleCommentThank = async (comment) => {
+  // 已感谢过直接返回：防重复必须在扣费请求之前拦截
+  if (comment.commentThankStatus === 1) {
+    ElMessage.info("你已经感谢过这条评论了");
+    return;
+  }
   ElMessageBox.confirm(
     '感谢评论将消耗您15积分，是否继续？',
     '确认感谢',
@@ -993,10 +854,6 @@ const handleCommentThank = async (comment) => {
     try {
       const response = await articleApi.thankComment(comment.oId);
       if (response.code === 0) {
-        // 如果已经感谢过,则不做任何操作
-        if (comment.commentThankStatus === 1) {
-          return;
-        }
         // 感谢成功
         comment.commentThankStatus = 1;
         comment.commentThankCnt = (comment.commentThankCnt || 0) + 1;
@@ -1024,7 +881,6 @@ const submitComment = async () => {
       commentContent: commentContent.value.trim(),
       commentAnonymous: commentAnonymous.value,
       commentVisible: commentVisible.value,
-      userCommentViewMode: userCommentViewMode.value,
     };
 
     if (replyTo.value) {
@@ -1094,6 +950,20 @@ const handleReply = (comment) => {
     }, 100);
   });
 };
+
+// 递归评论组件 CommentItem 的共享上下文（provide/inject，递归子级直接注入）
+provide("commentContext", {
+  articleAuthorId: computed(() => article.value?.articleAuthorId),
+  openPickerId: openCommentReactionPickerId,
+  togglePicker: toggleCommentReactionPicker,
+  setPicker: (id) => {
+    openCommentReactionPickerId.value = id;
+  },
+  onReply: handleReply,
+  onUpvote: handleCommentUpvote,
+  onThank: handleCommentThank,
+  onReact: handleReactComment,
+});
 
 // 取消回复
 const cancelReply = () => {
@@ -1715,271 +1585,6 @@ watch(
   display: flex;
   flex-direction: column;
   gap: 24px;
-}
-
-.comment-item {
-  background: var(--card-bg);
-  padding: 16px 0;
-  position: relative;
-}
-
-.comment-item:not(:last-child)::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -12px;
-  height: 1px;
-  background: var(--border-color);
-}
-
-.comment-header {
-  display: flex;
-  align-items: center;
-  margin-bottom: 12px;
-}
-
-.comment-avatar {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  margin-right: 12px;
-}
-
-.comment-info {
-  flex: 1;
-}
-
-.comment-author-info {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.comment-author {
-  font-weight: 600;
-  color: var(--text-color);
-  font-size: 15px;
-}
-
-.comment-time {
-  font-size: 13px;
-  color: var(--sub-text-color);
-}
-
-.comment-content {
-  font-size: 15px;
-  line-height: 1.6;
-  color: var(--text-color);
-  margin: 0 0 12px 48px;
-}
-
-.comment-content :deep(img) {
-  max-width: 100%;
-  height: auto;
-  border-radius: 8px;
-  margin: 8px 0;
-}
-
-.comment-actions {
-  display: flex;
-  gap: 12px;
-  margin-left: 48px;
-  align-items: center;
-}
-
-.comment-reactions {
-  margin: 0 0 12px 48px;
-}
-
-.reply-reactions {
-  margin: 0 0 8px 36px;
-}
-
-.comment-actions .action-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 0 8px;
-  height: 32px;
-  font-size: 16px;
-  color: var(--sub-text-color);
-  background: transparent;
-  border: none;
-  border-radius: 4px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.comment-actions .action-btn:hover {
-  color: var(--primary-color);
-  background: var(--hover-bg);
-}
-
-.comment-actions .action-btn.active {
-  color: var(--primary-color);
-  background: transparent;
-}
-
-.comment-actions .action-btn .count {
-  font-size: 13px;
-  color: var(--sub-text-color);
-}
-
-.reply-list {
-  margin: 12px 0 0 48px;
-  padding-left: 12px;
-  border-left: 1px solid var(--border-color);
-}
-
-.reply-item {
-  padding: 12px 0;
-  position: relative;
-}
-
-.reply-item:not(:last-child)::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -6px;
-  height: 1px;
-  background: var(--hover-bg);
-}
-
-.reply-header {
-  display: flex;
-  align-items: center;
-  margin-bottom: 4px;
-}
-
-.reply-avatar {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  margin-right: 8px;
-}
-
-.reply-info {
-  flex: 1;
-}
-
-.reply-author-info {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.reply-author {
-  font-weight: 600;
-  color: var(--text-color);
-  font-size: 14px;
-}
-
-.reply-time {
-  font-size: 13px;
-  color: var(--sub-text-color);
-}
-
-.reply-content {
-  font-size: 14px;
-  line-height: 1.6;
-  color: var(--text-color);
-  margin: 0 0 8px 36px;
-}
-
-.reply-content :deep(img) {
-  max-width: 100%;
-  height: auto;
-  border-radius: 8px;
-  margin: 8px 0;
-}
-
-.reply-actions {
-  display: flex;
-  gap: 12px;
-  margin-left: 36px;
-  align-items: center;
-}
-
-.reaction-fab {
-  width: 26px;
-  height: 26px;
-  border-radius: 999px;
-  border: 1px solid transparent;
-  background: transparent;
-  cursor: pointer;
-  color: var(--sub-text-color);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  opacity: 0;
-  margin-left: 6px;
-  transition: opacity 0.2s ease, background-color 0.2s ease, color 0.2s ease;
-}
-
-.comment-item:hover .reaction-fab,
-.reply-item:hover .reaction-fab {
-  opacity: 1;
-}
-
-.reaction-fab:hover {
-  background: var(--hover-bg);
-  color: var(--primary-color);
-}
-
-.reply-actions .action-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 0 6px;
-  height: 28px;
-  font-size: 14px;
-  color: var(--sub-text-color);
-  background: transparent;
-  border: none;
-  border-radius: 4px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.reply-actions .action-btn:hover {
-  color: var(--primary-color);
-  background: var(--hover-bg);
-}
-
-.reply-actions .action-btn.active {
-  color: var(--primary-color);
-  background: transparent;
-}
-
-.reply-actions .action-btn .count {
-  font-size: 12px;
-  color: var(--sub-text-color);
-}
-
-.author-tag {
-  background-color: var(--primary-color);
-  color: #fff;
-  font-size: 12px;
-  padding: 2px 6px;
-  border-radius: 4px;
-  margin-left: 8px;
-  font-weight: normal;
-}
-
-.user-metals {
-  display: flex;
-  gap: 4px;
-}
-
-.user-metal {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  object-fit: cover;
 }
 
 .article-actions-bar {

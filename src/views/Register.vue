@@ -43,22 +43,8 @@
                 />
               </div>
             </div>
-            <div class="form-item captcha-item">
-              <div class="input-wrapper">
-                <i class="fas fa-shield-alt"></i>
-                <input
-                  v-model="form.captcha"
-                  type="text"
-                  placeholder="图形验证码"
-                  @keyup.enter="nextStep"
-                />
-              </div>
-              <img
-                :src="captchaUrl"
-                alt="验证码"
-                class="captcha-img"
-                @click="refreshCaptcha"
-              />
+            <div class="form-item">
+              <p class="geetest-hint">点击"获取验证码"将弹出人机验证</p>
             </div>
             <div class="form-item">
               <button
@@ -67,12 +53,12 @@
                 @click="nextStep"
               >
                 <span v-if="loading" class="loading-spinner"></span>
-                {{ loading ? "处理中..." : "下一步" }}
+                {{ loading ? "处理中..." : "获取验证码" }}
               </button>
             </div>
           </div>
 
-          <!-- 第二步：验证码 -->
+          <!-- 第二步：短信验证并设置密码 -->
           <div v-if="currentStep === 2">
             <div class="form-item">
               <div class="input-wrapper">
@@ -81,24 +67,10 @@
                   v-model="form.smsCode"
                   type="text"
                   placeholder="短信验证码"
-                  @keyup.enter="verifySmsCode"
+                  @keyup.enter="completeRegister"
                 />
               </div>
             </div>
-            <div class="form-item">
-              <button
-                class="register-btn"
-                :disabled="loading"
-                @click="verifySmsCode"
-              >
-                <span v-if="loading" class="loading-spinner"></span>
-                {{ loading ? "验证中..." : "验证" }}
-              </button>
-            </div>
-          </div>
-
-          <!-- 第三步：设置密码和邮箱 -->
-          <div v-if="currentStep === 3">
             <div class="form-item">
               <div class="input-wrapper">
                 <i class="fas fa-lock"></i>
@@ -106,17 +78,6 @@
                   v-model="form.userPassword"
                   type="password"
                   placeholder="设置密码"
-                  @keyup.enter="completeRegister"
-                />
-              </div>
-            </div>
-            <div class="form-item">
-              <div class="input-wrapper">
-                <i class="fas fa-envelope"></i>
-                <input
-                  v-model="form.userEmail"
-                  type="email"
-                  placeholder="邮箱"
                   @keyup.enter="completeRegister"
                 />
               </div>
@@ -188,109 +149,95 @@
 
 <script setup>
 import { ref, reactive } from "vue";
-import { userApi } from "../api";
+import { userApi, request } from "../api";
 import MD5 from "crypto-js/md5";
 import { useRouter } from "vue-router";
+import { completeGeetest } from "../utils/geetest";
 
 const router = useRouter();
 const loading = ref(false);
 const currentStep = ref(1);
-const captchaUrl = ref("/captcha");
-const userId = ref("");
 
 const form = reactive({
   userName: "",
   userPhone: "",
   invitecode: "",
-  captcha: "",
   smsCode: "",
   userPassword: "",
-  userEmail: "",
   userAppRole: 0,
 });
 
-// 刷新验证码
-const refreshCaptcha = () => {
-  captchaUrl.value = `https://fishpi.cn/captcha`;
-};
-
-// 下一步
+// 第一步：人机验证后申请注册短信
 const nextStep = async () => {
-  if (currentStep.value === 1) {
-    if (!form.userName || !form.userPhone || !form.captcha) {
-      utools.showNotification("请填写完整信息");
-      return;
-    }
-
-    try {
-      loading.value = true;
-      await userApi.register({
-        userName: form.userName,
-        userPhone: form.userPhone,
-        invitecode: form.invitecode,
-        captcha: form.captcha,
-      });
-      currentStep.value = 2;
-      utools.showNotification("验证码已发送");
-    } catch (error) {
-      utools.showNotification(error.message || "发送验证码失败");
-      refreshCaptcha();
-    } finally {
-      loading.value = false;
-    }
-  }
-};
-
-// 验证短信验证码
-const verifySmsCode = async () => {
-  if (!form.smsCode) {
-    utools.showNotification("请输入验证码");
-    return;
-  }
-
-  try {
-    loading.value = true;
-    const result = await userApi.verifyCode(form.smsCode);
-    if (result.code === 0) {
-      userId.value = result.userId;
-      currentStep.value = 3;
-    } else {
-      utools.showNotification("验证码错误");
-    }
-  } catch (error) {
-    utools.showNotification(error.message || "验证失败");
-  } finally {
-    loading.value = false;
-  }
-};
-
-// 完成注册
-const completeRegister = async () => {
-  if (!form.userPassword || !form.userEmail) {
+  if (!form.userName || !form.userPhone) {
     utools.showNotification("请填写完整信息");
     return;
   }
 
   try {
     loading.value = true;
-    const result = await userApi.completeRegister(
-      {
-        userAppRole: form.userAppRole,
-        userPassword: MD5(form.userPassword).toString(),
-        userId: userId.value,
-        userEmail: form.userEmail,
-      },
-      form.invitecode
-    );
+    const captcha = await completeGeetest();
+    await userApi.register({
+      userName: form.userName,
+      userPhone: form.userPhone,
+      invitecode: form.invitecode || undefined,
+      captcha,
+    });
+    currentStep.value = 2;
+    utools.showNotification("验证码已发送");
+  } catch (error) {
+    utools.showNotification(error.message || "发送验证码失败");
+  } finally {
+    loading.value = false;
+  }
+};
 
-    if (result.code === 0) {
-      utools.showNotification("注册成功");
-      goToLogin();
-    } else {
-      utools.showNotification("注册失败");
-    }
+// 第二步：设置密码完成注册（v3 注册不自动登录，成功后立即登录获取令牌）
+const completeRegister = async () => {
+  if (!form.smsCode || !form.userPassword) {
+    utools.showNotification("请填写完整信息");
+    return;
+  }
+
+  const passwordMd5 = MD5(form.userPassword).toString();
+  try {
+    loading.value = true;
+    await userApi.completeRegister({
+      userPhone: form.userPhone,
+      code: form.smsCode,
+      userPassword: passwordMd5,
+      userAppRole: form.userAppRole,
+    });
   } catch (error) {
     utools.showNotification(error.message || "注册失败");
+    loading.value = false;
+    return;
+  }
+
+  // 注册成功后自动登录
+  try {
+    const result = await userApi.login(form.userPhone, passwordMd5);
+    request.setApiKey(result.Key);
+    const userInfo = await userApi.getCurrentUser();
+    utools.dbStorage.setItem("fishpi_user_info", userInfo.data);
+
+    const accounts = utools.dbStorage.getItem("fishpi_accounts") || [];
+    const existingAccountIndex = accounts.findIndex(
+      (account) => account.userName === userInfo.data.userName
+    );
+    const accountData = { ...userInfo.data, apiKey: result.Key };
+    if (existingAccountIndex === -1) {
+      accounts.push(accountData);
+    } else {
+      accounts[existingAccountIndex] = accountData;
+    }
+    utools.dbStorage.setItem("fishpi_accounts", accounts);
+
+    utools.showNotification("注册成功");
+    window.dispatchEvent(new CustomEvent("fishpi:login-success"));
+  } catch (error) {
+    utools.showNotification("注册成功，请登录");
+    router.push("/login");
   } finally {
     loading.value = false;
   }
@@ -300,9 +247,6 @@ const completeRegister = async () => {
 const goToLogin = () => {
   router.push("/login");
 };
-
-// 初始化时刷新验证码
-refreshCaptcha();
 </script>
 
 <style scoped>

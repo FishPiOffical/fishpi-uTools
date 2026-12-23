@@ -60,22 +60,83 @@
               onAvatarContextMenu($event, item.userName, item.userAvatarURL48)
               " />
           <div class="message-bubble">
-            <div
-              class="message-header"
-              v-if="
-                item.userName !== userStore.userInfo?.userName ||
-                showSelfNicknameInChat
-              "
-              :title="
-                item.userName === userStore.userInfo?.userName
-                  ? '双击可隐藏'
-                  : ''
-              "
-              @dblclick="handleSelfNicknameDblClick(item)"
-            >
-              <span :class="'user-nickname ' + getVipConfigs(item.userOId)?.color"
-                :style="getVipConfigsStyle(item.userOId)">
-                {{ item.userNickname ? `${item.userNickname} (${item.userName})` : item.userName }}
+            <div class="message-header" v-if="
+              item.userName !== userStore.userInfo?.userName ||
+              showSelfNicknameInChat
+            " :title="item.userName === userStore.userInfo?.userName
+              ? '双击可隐藏'
+              : ''
+              " @dblclick="handleSelfNicknameDblClick(item)">
+              <div class="chat-author">
+                <a class="name" :data-user-card="item.userName"
+                  @click.prevent="openUserInfoCard(item.userName, $event)">
+                  <span class="chat-author-name">
+                    <span :class="'user-nickname ' + getVipConfigs(item.userOId)?.color"
+                      :style="getVipConfigsStyle(item.userOId)">
+                      {{ item.userNickname || item.userName }}
+                    </span>
+                    <small v-if="item.userNickname">({{ item.userName }})</small>
+                  </span>
+                </a>
+                <el-popover placement="bottom-start" trigger="manual" :visible="isGameStatusOpen(item)" :width="260"
+                  popper-class="game-status-popper" @update:visible="(visible) => !visible && closeGameStatus(item)">
+                  <template #reference>
+                    <button type="button" class="park-trigger realm-seal" data-variant="0" aria-haspopup="dialog"
+                      :aria-expanded="isGameStatusOpen(item)"
+                      :aria-label="`查看${item.userNickname || item.userName}的游园状态`" title="查看游园状态"
+                      @click.stop="toggleGameStatus(item)">
+                      游园
+                    </button>
+                  </template>
+                  <div class="game-status-card">
+                    <div v-if="isGameStatusLoading(item)" class="game-status-empty">加载中...</div>
+                    <div v-else-if="getGameStatusError(item)" class="game-status-empty">
+                      {{ getGameStatusError(item) }}
+                    </div>
+                    <div v-else-if="!getGameStatus(item)" class="game-status-empty">还没玩过游园</div>
+                    <template v-else>
+                      <div v-if="getGameStatus(item).cultivation" class="game-status-row">
+                        <span class="game-status-label">修仙</span>
+                        <span>
+                          {{ getGameStatus(item).cultivation.stageName ||
+                            getGameStatus(item).cultivation.realmName }}
+                          <small v-if="getGameStatus(item).cultivation.activity">
+                            · {{ getCultivationActivity(getGameStatus(item).cultivation.activity) }}
+                          </small>
+                        </span>
+                      </div>
+                      <div v-if="getGameStatus(item).petStatus" class="game-status-row">
+                        <span class="game-status-label">宠物</span>
+                        <span>
+                          {{ getGameStatus(item).petStatus.name }}
+                          · lv{{ getGameStatus(item).petStatus.level }}
+                          <small v-if="getGameStatus(item).petStatus.state">
+                            · {{ getPetState(getGameStatus(item).petStatus.state) }}
+                          </small>
+                        </span>
+                      </div>
+                      <div v-if="getGameStatus(item).partner" class="game-status-row">
+                        <span class="game-status-label">搭子</span>
+                        <span>
+                          身价{{getPartnerPrice(getGameStatus(item).partner.displayValue ) }}
+                          <small v-if="getGameStatus(item).partner.full">· 已到最高档</small>
+                        </span>
+                      </div>
+                      <div v-if="getGameStatus(item).parkingFree !== undefined" class="game-status-row">
+                        <span class="game-status-label">车位</span>
+                        <span>{{ getGameStatus(item).parkingFree ? "空闲" : "已占用" }}</span>
+                      </div>
+                    </template>
+                  </div>
+                </el-popover>
+              </div>
+              <span class="medal-list chat-medals">
+                <span v-for="medal in MOCK_MEDALS" :key="medal.name" class="medal medal--mini" :aria-label="medal.label"
+                  :title="medal.label">
+                  <span class="v3-medal-image">
+                    <img :src="medal.img" :alt="medal.name" class="mini" loading="lazy" />
+                  </span>
+                </span>
               </span>
             </div>
             <div class="message-content" @click="
@@ -84,8 +145,8 @@
                 handleLinkClick(e);
               }
             ">
-              <div style="display: flex; align-items: flex-end">
-                <div class="message-text" v-if="isMusicMessage(item.content)">
+              <div class="message-content-row">
+                <div class="message-text message-text--standalone" v-if="isMusicMessage(item.content)">
                   <div class="music-card" @click="playMusic(parseMusicMessage(item.content))">
                     <img :src="parseMusicMessage(item.content).coverURL" class="music-cover" alt="cover" />
                     <div class="music-info">
@@ -96,7 +157,7 @@
                     </div>
                   </div>
                 </div>
-                <div class="message-text" v-else-if="isWeatherMessage(item.content)">
+                <div class="message-text message-text--standalone" v-else-if="isWeatherMessage(item.content)">
                   <div class="weather-card">
                     <div class="weather-header">
                       <div class="weather-city">
@@ -120,14 +181,19 @@
                     </div>
                   </div>
                 </div>
-                <div class="message-text" v-else-if="isRedPacketMessage(item.content)">
-                  <div class="red-packet-card" :class="{
-                    finished:
-                      parseRedPacketMessage(item.content).got >=
-                      parseRedPacketMessage(item.content).count,
-                  }" @click="showRedPacketDetails(item)">
+                <div class="message-text message-text--standalone" v-else-if="isRedPacketMessage(item.content)">
+                  <div class="red-packet-card" :class="[
+                    'rp-type-' + (parseRedPacketMessage(item.content).type || 'unknown'),
+                    {
+                      finished:
+                        parseRedPacketMessage(item.content).got >=
+                        parseRedPacketMessage(item.content).count,
+                    },
+                  ]" @click="showRedPacketDetails(item)">
                     <div class="red-packet-content">
-                      <i class="red-packet-icon">🧧</i>
+                      <i class="red-packet-icon">{{
+                        redPacketIcon(parseRedPacketMessage(item.content).type)
+                      }}</i>
                       <div class="red-packet-info">
                         <div class="red-packet-type">
                           {{
@@ -158,94 +224,59 @@
                       </div>
                     </div>
                   </div>
-                  <!-- 添加猜拳手势按钮 -->
+                  <!-- 猜拳手势按钮：自己发出的红包不能领取，仅提示 -->
                   <div v-if="
                     parseRedPacketMessage(item.content).type ===
                     'rockPaperScissors' &&
                     parseRedPacketMessage(item.content).got <
                     parseRedPacketMessage(item.content).count
-                  " class="rock-paper-scissors-buttons">
-                    <button class="gesture-btn" @click.stop="openRedPacketWithGesture(item, 0)">
-                      ✊
-                    </button>
-                    <button class="gesture-btn" @click.stop="openRedPacketWithGesture(item, 1)">
-                      ✌️
-                    </button>
-                    <button class="gesture-btn" @click.stop="openRedPacketWithGesture(item, 2)">
-                      ✋
-                    </button>
+                  ">
+                    <div v-if="item.userName === userStore.userInfo?.userName" class="red-packet-self-hint">
+                      自己发出的红包不能领取
+                    </div>
+                    <div v-else class="rock-paper-scissors-buttons">
+                      <button class="gesture-btn" @click.stop="openRedPacketWithGesture(item, 0)">
+                        ✊
+                      </button>
+                      <button class="gesture-btn" @click.stop="openRedPacketWithGesture(item, 1)">
+                        ✌️
+                      </button>
+                      <button class="gesture-btn" @click.stop="openRedPacketWithGesture(item, 2)">
+                        ✋
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <!-- 自己消息：气泡在右，按钮放气泡左侧 -->
-                <el-popover
-                  v-if="item.oId && item.userName === userStore.userInfo?.userName"
-                  placement="bottom-end"
-                  trigger="manual"
-                  :visible="openReactionPickerOId === item.oId"
-                  @update:visible="(v) => (openReactionPickerOId = v ? item.oId : null)"
-                  :width="340"
-                  popper-class="emoji-reaction-popper"
-                >
+                <el-popover v-if="item.oId && item.userName === userStore.userInfo?.userName" placement="bottom-end"
+                  trigger="manual" :visible="openReactionPickerOId === item.oId"
+                  @update:visible="(v) => (openReactionPickerOId = v ? item.oId : null)" :width="340"
+                  popper-class="emoji-reaction-popper">
                   <template #reference>
-                    <button
-                      type="button"
-                      class="reaction-fab reaction-fab--self"
-                      title="贴表情"
-                      @click.stop="toggleReactionPicker(item.oId)"
-                    >
+                    <button type="button" class="reaction-fab reaction-fab--self" title="贴表情"
+                      @click.stop="toggleReactionPicker(item.oId)">
                       🙂
                     </button>
                   </template>
-                  <EmojiReactionPicker
-                    @select="(value) => handleSelectReaction(item.oId, value)"
-                  />
+                  <EmojiReactionPicker @select="(value) => handleSelectReaction(item.oId, value)" />
                 </el-popover>
-                <div class="message-text">
-                  <div
-                    class="message-text-content"
-                    v-if="!isMusicMessage(item.content) && !isWeatherMessage(item.content) && !isRedPacketMessage(item.content)"
-                    v-html="item.content"
-                    @contextmenu.prevent="onMsgContextMenu($event, item)"
-                    @load="handleImageLoad"
-                  ></div>
-                  <template v-else>
-                    <!-- 原有特殊消息分支保持不变（上方 v-if/v-else-if 已处理），这里不会走到 -->
-                  </template>
-
-                  <div
-                    class="message-reactions"
-                    v-if="item.oId && Array.isArray(item.reactionSummary) && item.reactionSummary.length > 0"
-                  >
-                    <EmojiReactionBar
-                      :summary="item.reactionSummary"
-                      picker-trigger="none"
-                      @react="(value) => emit('react-chat', { oId: item.oId, value })"
-                    />
-                  </div>
+                <div class="message-text"
+                  v-if="!isMusicMessage(item.content) && !isWeatherMessage(item.content) && !isRedPacketMessage(item.content)">
+                  <div class="message-text-content" v-html="item.content"
+                    @contextmenu.prevent="onMsgContextMenu($event, item)" @load="handleImageLoad"></div>
                 </div>
                 <!-- 他人消息：气泡在左，按钮放气泡右侧 -->
-                <el-popover
-                  v-if="item.oId && item.userName !== userStore.userInfo?.userName"
-                  placement="bottom-end"
-                  trigger="manual"
-                  :visible="openReactionPickerOId === item.oId"
-                  @update:visible="(v) => (openReactionPickerOId = v ? item.oId : null)"
-                  :width="340"
-                  popper-class="emoji-reaction-popper"
-                >
+                <el-popover v-if="item.oId && item.userName !== userStore.userInfo?.userName" placement="bottom-end"
+                  trigger="manual" :visible="openReactionPickerOId === item.oId"
+                  @update:visible="(v) => (openReactionPickerOId = v ? item.oId : null)" :width="340"
+                  popper-class="emoji-reaction-popper">
                   <template #reference>
-                    <button
-                      type="button"
-                      class="reaction-fab reaction-fab--other"
-                      title="贴表情"
-                      @click.stop="toggleReactionPicker(item.oId)"
-                    >
+                    <button type="button" class="reaction-fab reaction-fab--other" title="贴表情"
+                      @click.stop="toggleReactionPicker(item.oId)">
                       🙂
                     </button>
                   </template>
-                  <EmojiReactionPicker
-                    @select="(value) => handleSelectReaction(item.oId, value)"
-                  />
+                  <EmojiReactionPicker @select="(value) => handleSelectReaction(item.oId, value)" />
                 </el-popover>
                 <!-- +1按钮移动到气泡右侧 -->
                 <button v-if="item.isGrouped" class="plus-one-btn" @click="sendSameMessage(item)">
@@ -258,8 +289,16 @@
                   class="group-avatar" />
                 <span v-if="item.groupUsers.length > 2">{{ item.groupUsers.length }}人+1</span>
               </div>
-              <div class="message-footer" v-if="item.userName !== userStore.userInfo?.userName">
-                <ClientInfo :client="item.client" />
+              <div class="message-footer">
+                <span class="message-meta">
+                  <time class="message-time">{{ formatFootTime(item.time) }}</time>
+                  <ClientInfo :client="item.client" />
+                </span>
+                <div class="message-reactions"
+                  v-if="item.oId && Array.isArray(item.reactionSummary) && item.reactionSummary.length > 0">
+                  <EmojiReactionBar :summary="item.reactionSummary" picker-trigger="none"
+                    @react="(value) => emit('react-chat', { oId: item.oId, value })" />
+                </div>
               </div>
             </div>
           </div>
@@ -285,12 +324,8 @@
       @action="handleMsgContextMenuAction" />
 
     <!-- 图片预览组件（旧方案：站内 Lightbox） -->
-    <vue-easy-lightbox
-      :visible="previewVisible"
-      :imgs="previewImages"
-      :index="previewIndex"
-      @hide="previewVisible = false"
-    />
+    <vue-easy-lightbox :visible="previewVisible" :imgs="previewImages" :index="previewIndex"
+      @hide="previewVisible = false" />
   </div>
 </template>
 
@@ -304,7 +339,7 @@ import ClientInfo from "./ClientInfo.vue";
 import UserInfoCard from "./UserInfoCard.vue";
 import UserContextMenu from "./UserContextMenu.vue";
 import MsgContextMenu from "./MsgContextMenu.vue";
-import { ElMessage } from "element-plus";
+import { ElMessage, ElMessageBox } from "element-plus";
 import RedPacketModal from "./RedPacketModal.vue";
 import VueEasyLightbox from "vue-easy-lightbox";
 import EmojiReactionBar from "./EmojiReactionBar.vue";
@@ -343,6 +378,7 @@ const emit = defineEmits([
   "update-messages",
   "react-chat",
 ]);
+
 
 const userStore = useUserStore();
 const messageListRef = ref(null);
@@ -412,9 +448,117 @@ onUnmounted(() => {
   window.removeEventListener("fishpi:settings-updated", handleSettingsUpdated);
 });
 
+const MOCK_MEDALS = [
+  {
+    name: "摸鱼派5岁啦",
+    label: "[传说] 摸鱼派5岁啦 - 五星好评",
+    img: "https://fishpi.cn/gen?id=66&mini=yes",
+  },
+];
+
+const gameStatusByUserId = ref({});
+const gameStatusErrorByUserId = ref({});
+const openGameStatusOId = ref(null);
+const gameStatusLoadingUserId = ref(null);
+
+const getGameStatusUserId = (item) => String(item?.userOId || "");
+const getGameStatusOId = (item) => String(item?.oId || "");
+
+const isGameStatusOpen = (item) =>
+  openGameStatusOId.value === getGameStatusOId(item);
+
+const isGameStatusLoading = (item) =>
+  gameStatusLoadingUserId.value === getGameStatusUserId(item);
+
+const getGameStatus = (item) =>
+  gameStatusByUserId.value[getGameStatusUserId(item)] || null;
+
+const getGameStatusError = (item) =>
+  gameStatusErrorByUserId.value[getGameStatusUserId(item)] || "";
+
+const closeGameStatus = (item) => {
+  if (isGameStatusOpen(item)) openGameStatusOId.value = null;
+};
+
+const toggleGameStatus = async (item) => {
+  const userId = getGameStatusUserId(item);
+  if (!userId) {
+    ElMessage.error("无法获取该用户编号");
+    return;
+  }
+  if (isGameStatusOpen(item)) {
+    closeGameStatus(item);
+    return;
+  }
+
+  openGameStatusOId.value = getGameStatusOId(item);
+  if (Object.prototype.hasOwnProperty.call(gameStatusByUserId.value, userId)) {
+    return;
+  }
+
+  gameStatusLoadingUserId.value = userId;
+  gameStatusErrorByUserId.value = {
+    ...gameStatusErrorByUserId.value,
+    [userId]: "",
+  };
+  try {
+    const response = await chatApi.getGameStatus(userId);
+    const list = Array.isArray(response?.data?.list)
+      ? response.data.list
+      : [];
+    const status =
+      list.find((entry) => String(entry?.userId || "") === userId) || null;
+    gameStatusByUserId.value = {
+      ...gameStatusByUserId.value,
+      [userId]: status,
+    };
+  } catch (error) {
+    const message = error?.msg || error?.message || "获取游园状态失败";
+    gameStatusErrorByUserId.value = {
+      ...gameStatusErrorByUserId.value,
+      [userId]: message,
+    };
+    ElMessage.error(message);
+  } finally {
+    if (gameStatusLoadingUserId.value === userId) {
+      gameStatusLoadingUserId.value = null;
+    }
+  }
+};
+
+const getCultivationActivity = (activity) => {
+  const activityMap = {
+    meditate: "修炼",
+    idle: "空闲",
+  };
+  return activityMap[activity] || activity;
+};
+const getPartnerPrice= (price) => {
+  if(price<10000) return price;
+  const lastPrice = price/10000+'万';
+  return lastPrice;
+};
+const getPetState = (state) => {
+  const stateMap = {
+    idle: "空闲",
+    rest: "休息中",
+    outing: "外出中",
+    course: "上课中",
+    work: "兼职中",
+    claimable: "待领取",
+  }
+  return stateMap[state] || state;
+};
+
 //获取处理vip配置数据
 const getVipConfigs = (userId) => {
-  return props.vipUserList.find(vip => vip.userId == userId)?.configJson ? JSON.parse(props.vipUserList.find(vip => vip.userId == userId).configJson) : null;
+  const vip = (props.vipUserList || []).find((v) => v.userId == userId);
+  if (!vip || !vip.configJson) return null;
+  try {
+    return JSON.parse(vip.configJson);
+  } catch (e) {
+    return null;
+  }
 };
 
 //获取处理vip配置样式数据
@@ -530,13 +674,13 @@ const checkIfAtBottom = () => {
   }
 };
 
-// 监听消息变化
+// 监听消息变化（监听长度增量，配合 Chatroom 的原地 push，不再依赖数组引用变化）
 watch(
-  () => props.messages,
-  (newMessages, oldMessages) => {
-    if (newMessages.length > oldMessages.length) {
+  () => props.messages.length,
+  (newLen, oldLen) => {
+    if (newLen > oldLen) {
       // 获取新增的消息
-      const newMsg = newMessages[newMessages.length - 1];
+      const newMsg = props.messages[newLen - 1];
       bells.value = getBells();
       // 如果是弹幕消息，直接处理并返回，不进行后续处理
       if (newMsg.type === "barrager") {
@@ -557,7 +701,7 @@ watch(
       const wasAtBottom = scrollHeight - scrollTop - clientHeight < 200;
 
       nextTick(() => {
-        const lastMessage = newMessages[newMessages.length - 1];
+        const lastMessage = props.messages[props.messages.length - 1];
         // 如果是弹幕消息，不进行后续处理
         if (lastMessage.type === "barrager") {
           return;
@@ -633,9 +777,8 @@ watch(
             !props.isLoadingMore
           ) {
             if (isSystemOrSpecialMsg(lastMessage) || !lastMessage.isSelf) {
-              console.log("[watch] 弹出新消息提示");
               hasNewMessages.value = true;
-              const newCount = newMessages.length - oldMessages.length;
+              const newCount = newLen - oldLen;
               if (newCount > 0) {
                 newMessageCount.value += newCount;
                 lastMessageCount.value = newMessageCount.value; // 保存原始消息数量
@@ -647,8 +790,7 @@ watch(
 
       });
     }
-  },
-  { deep: true }
+  }
 );
 
 // 修改 scrollToBottom 函数
@@ -799,6 +941,11 @@ const formatTime = (time) => {
   return dayjs(time).format("HH:mm:ss");
 };
 
+// 消息卡片底部时间
+const formatFootTime = (time) => {
+  return dayjs(time).format("HH:mm");
+};
+
 // 格式化红包类型
 const formatRedPacketType = (type) => {
   const typeMap = {
@@ -807,35 +954,99 @@ const formatRedPacketType = (type) => {
     specify: "专属红包",
     heartbeat: "心跳红包",
     rockPaperScissors: "猜拳红包",
+    dice: "骰子红包",
+    unknown: "未知红包",
   };
   return typeMap[type] || type;
+};
+
+// 红包类型图标（区分红包类型）
+const redPacketIcon = (type) => {
+  const iconMap = {
+    random: "🧧",
+    average: "🎁",
+    specify: "🎯",
+    heartbeat: "💗",
+    rockPaperScissors: "✊",
+    dice: "🎲",
+    unknown: "❓",
+  };
+  return iconMap[type] || "🧧";
 };
 
 // 红包弹窗状态
 const showRedPacketModal = ref(false);
 const currentRedPacket = ref(null);
 
-// 显示红包详情
+// 应用红包详情响应并打开弹窗
+const applyRedPacketResponse = (response, item) => {
+  currentRedPacket.value = {
+    ...parseRedPacketMessage(item.content),
+    who: response.who,
+    got: response.info.got,
+    count: response.info.count,
+    msg: response.info.msg,
+    info: response.info,
+  };
+  showRedPacketModal.value = true;
+};
+
+// 刚领取成功时提示领取结果
+const toastClaimResult = (response) => {
+  if (!response.claimed || response.claimError) return;
+  const mine = (response.who || []).find(
+    (w) => w.userName === userStore.userInfo?.userName
+  );
+  if (!mine) return;
+  if (mine.userMoney > 0) {
+    ElMessage.success(`领取成功 +${mine.userMoney} 积分`);
+  } else if (mine.userMoney < 0) {
+    ElMessage.warning(`很遗憾，被扣除 ${Math.abs(mine.userMoney)} 积分`);
+  } else {
+    ElMessage.info("领取成功，本次未获得积分");
+  }
+};
+
+// 显示红包详情（点击卡片）：按类型决定是否顺带领取
 const showRedPacketDetails = async (item) => {
   try {
     isReceiving.value = true;
-    const gesture =
-      parseRedPacketMessage(item.content).type === "rockPaperScissors"
-        ? 0
-        : undefined;
-    const response = await chatApi.openRedPacket(item.oId, gesture);
-    // 更新红包信息
-    currentRedPacket.value = {
-      ...parseRedPacketMessage(item.content),
-      who: response.who,
-      got: response.info.got,
-      count: response.info.count,
-      msg: response.info.msg,
-      info: response.info,
-    };
-    showRedPacketModal.value = true;
+    const card = parseRedPacketMessage(item.content);
+    let claim = true;
+    if (card.type === "rockPaperScissors") {
+      // 猜拳红包必须显式出拳，点击卡片仅查看
+      claim = false;
+    } else if (
+      item.userName === userStore.userInfo?.userName &&
+      card.type === "specify"
+    ) {
+      // 自己发的专属红包自己不能抢，点击卡片仅查看
+      claim = false;
+    } else if (card.type === "heartbeat") {
+      // 心跳红包存在扣积分风险，领取前明确告知
+      // try {
+      //   await ElMessageBox.confirm(
+      //     "心跳红包包含大额与负数份额，领取可能被扣除积分，是否领取？",
+      //     "领取须知",
+      //     {
+      //       confirmButtonText: "领取",
+      //       cancelButtonText: "仅看看",
+      //       type: "warning",
+      //     }
+      //   );
+      // } catch {
+      //   claim = false;
+      // }
+    }
+    const response = await chatApi.openRedPacket(item.oId, { claim });
+    applyRedPacketResponse(response, item);
+    toastClaimResult(response);
+    if (response.claimError) {
+      ElMessage.error(response.claimError.msg || "领取红包失败");
+    }
   } catch (error) {
     console.error("获取红包详情失败:", error);
+    ElMessage.error("获取红包详情失败");
   } finally {
     isReceiving.value = false;
   }
@@ -1084,11 +1295,9 @@ function sendSameMessage(target) {
 const isLuckyKing = (receiver) => {
   if (!currentRedPacket.value) return false;
 
-  // 如果是平分红包 专属红包 猜拳红包 ，没有手气王
+  // 手气王仅存在于拼手气/心跳红包（平分、专属、猜拳等金额固定或可为负，无手气王）
   if (
-    currentRedPacket.value.type === "average" ||
-    currentRedPacket.value.type === "specify" ||
-    currentRedPacket.value.type === "rockPaperScissors"
+    !["random", "heartbeat"].includes(currentRedPacket.value.type)
   )
     return false;
 
@@ -1121,23 +1330,52 @@ const handleImageClick = (e) => {
 };
 
 // 在 script setup 部分添加新的方法
+// 猜拳出拳领取：领取前明确告知输赢风险
 const openRedPacketWithGesture = async (item, gesture) => {
+  // 自己发的猜拳红包自己不能抢（服务端亦拒绝发送者领取）
+  if (item.userName === userStore.userInfo?.userName) {
+    ElMessage.info("自己发出的红包不能领取");
+    return;
+  }
+  // 猜拳有胜负风险，明确告知后由用户确认才提交 riskAccepted
+  // try {
+  //   await ElMessageBox.confirm(
+  //     "猜拳红包：赢可得红包金额，输将被扣除相同金额，平局不增不减。确认出拳领取？",
+  //     "领取须知",
+  //     {
+  //       confirmButtonText: "出拳领取",
+  //       cancelButtonText: "取消",
+  //       type: "warning",
+  //     }
+  //   );
+  // } catch {
+  //   return;
+  // }
   try {
     isReceiving.value = true;
-    const response = await chatApi.openRedPacket(item.oId, gesture);
-    // 更新红包信息
-    currentRedPacket.value = {
-      ...parseRedPacketMessage(item.content),
-      who: response.who,
-      got: response.info.got,
-      count: response.info.count,
-      msg: response.info.msg,
-      info: response.info,
-    };
-    showRedPacketModal.value = true;
+    const response = await chatApi.openRedPacket(item.oId, {
+      gesture,
+      claim: true,
+    });
+    applyRedPacketResponse(response, item);
+    if (response.claimError) {
+      ElMessage.error(response.claimError.msg || "领取红包失败");
+      return;
+    }
+    // 提示本次猜拳结果
+    const mine = (response.who || []).find(
+      (w) => w.userName === userStore.userInfo?.userName
+    );
+    if (mine?.outcome === "win") {
+      ElMessage.success(`猜拳获胜 +${mine.userMoney} 积分`);
+    } else if (mine?.outcome === "lose") {
+      ElMessage.warning(`猜拳失败 ${mine.userMoney} 积分`);
+    } else if (mine?.outcome === "tie") {
+      ElMessage.info("猜拳平局，积分不增不减");
+    }
   } catch (error) {
     console.error("获取红包详情失败:", error);
-    ElMessage.error("领取红包失败");
+    // ElMessage.error("领取红包失败");
   } finally {
     isReceiving.value = false;
   }
@@ -1233,8 +1471,6 @@ const getBells = () => {
 }
 // 检查是否包含
 const checkBellsInMessage = (mainString, elementsArray) => {
-
-  console.log("检查关键词:", mainString, elementsArray);
   const foundElements = elementsArray.filter(element =>
     mainString.includes(element)
   );
@@ -1355,131 +1591,295 @@ const filterBlacklistMessages = () => {
 .message-row {
   display: flex;
   align-items: flex-start;
-  margin-bottom: 16px;
+  gap: 12px;
+  max-width: 94%;
+  margin-bottom: 12px;
   position: relative;
 }
 
 .message-row-self {
   flex-direction: row-reverse;
-  margin-bottom: 8px;
+  margin-left: auto;
 }
 
 .message-avatar {
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
-  margin: 0 8px;
+  margin-top: 2px;
   flex-shrink: 0;
   border: 2px solid var(--avatar-border);
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  object-fit: cover;
 }
 
 .message-bubble {
-  max-width: 80%;
-  min-width: 60px;
+  max-width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: 5px;
 }
 
 .message-row-self .message-bubble {
   align-items: flex-end;
-  margin-bottom: 0;
 }
 
 .message-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  margin-bottom: 4px;
-  padding: 0 4px;
-  margin-left: -4px;
+  gap: 3px 5px;
+  min-height: 20px;
+  max-width: 100%;
 }
 
 .message-row-self .message-header {
-  flex-direction: row-reverse;
-  margin-left: 0;
-  margin-right: -4px;
+  flex-direction: row;
+  justify-content: flex-end;
+}
+
+.chat-author {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.chat-author .name {
+  text-decoration: none;
+  cursor: pointer;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.chat-author-name {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.chat-author-name small {
+  margin-left: 4px;
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--sub-text-color);
+  white-space: nowrap;
 }
 
 .user-nickname {
   font-weight: 500;
   color: var(--text-color);
-  margin: 0 6px;
-  font-size: 13px;
+  font-size: 12px;
+  line-height: 20px;
+}
+
+/* 修仙境界徽记 */
+.park-trigger.realm-seal {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--border-color);
+  background: #e3efd6;
+  color: var(--sub-text-color);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+/* 宠物等级徽记 */
+.park-trigger.realm-seal-pet {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--border-color);
+  background: #dce8f6;
+  color: var(--sub-text-color);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.realm-seal img {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.realm-seal .caret {
+  width: 12px;
+  height: 12px;
+  opacity: 0.7;
+  flex-shrink: 0;
+}
+
+:deep(.game-status-popper) {
+  padding: 12px;
+}
+
+.game-status-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 220px;
+  color: var(--text-color);
+  font-size: 12px;
+}
+
+.game-status-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  line-height: 20px;
+}
+
+.game-status-row small {
+  color: var(--sub-text-color);
+  font-size: 11px;
+}
+
+.game-status-label {
+  flex-shrink: 0;
+  color: var(--sub-text-color);
+}
+
+.game-status-empty {
+  padding: 8px 0;
+  color: var(--sub-text-color);
+  text-align: center;
+}
+
+/* 勋章列表 */
+.medal-list.chat-medals {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.medal--mini .v3-medal-image {
+  display: inline-flex;
+  align-items: center;
+}
+
+.medal--mini .mini {
+  width: 16px;
+  height: 16px;
+  display: block;
 }
 
 .message-content {
   position: relative;
   display: flex;
   flex-direction: column;
-  /* width: 100%; */
+  gap: 5px;
+  align-items: flex-start;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.message-row-self .message-content {
+  align-items: flex-end;
+}
+
+.message-content-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.message-row-self .message-content-row {
+  flex-direction: row-reverse;
 }
 
 .message-text {
-  padding: 10px 12px;
-  border-radius: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--border-color);
+  border: 1px solid color-mix(in srgb, var(--text-color) 6%, transparent);
+  border-radius: 3px 14px 14px 14px;
   background-color: var(--bubble-bg);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
   word-break: break-word;
-  line-height: 1.5;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
   font-size: 14px;
   color: var(--text-color);
   position: relative;
   width: fit-content;
   max-width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
 }
 
 .message-text-content {
   width: 100%;
+  min-width: 0;
 }
 
 .message-reactions {
-  margin-top: 6px;
+  min-width: 0;
 }
 
 .reaction-fab {
-  width: 26px;
-  height: 26px;
-  border-radius: 999px;
-  border: 1px solid transparent;
-  background: transparent;
-  cursor: pointer;
-  color: var(--sub-text-color);
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  padding: 2px 5px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  cursor: pointer;
+  color: var(--sub-text-color);
+  font-size: 10px;
+  line-height: 16px;
   opacity: 0;
-  margin-left: 8px;
-  transition: opacity 0.2s ease, background-color 0.2s ease, color 0.2s ease;
-  align-self: flex-end;
+  transition: opacity 0.15s ease, background-color 0.2s ease, color 0.2s ease;
 }
 
-/* 移入气泡区域才显示（按钮在气泡外侧） */
+/* 移入消息卡片区域才显示操作按钮 */
+.message-row:hover .reaction-fab,
 .message-content:hover .reaction-fab {
   opacity: 1;
 }
 
 .reaction-fab:hover {
   background: var(--hover-bg);
-  color: var(--primary-color);
+  color: var(--text-color);
 }
 
-.reaction-fab--self {
-  /* 自己消息按钮在气泡左侧：用右边距替代左边距 */
-  margin-left: 0;
-  margin-right: 8px;
-}
-
+.reaction-fab--self,
 .reaction-fab--other {
-  margin-left: 8px;
-  margin-right: 0;
+  margin: 0;
 }
 
 .message-row-self .message-text {
-  background-color: var(--hover-bg);
-  margin-left: auto;
-  margin-top: 0;
+  background-color: #fff7f7;
+  border-radius: 14px 3px 14px 14px;
+}
+
+/* 特殊卡片消息（音乐/天气/红包）：去掉气泡外壳，卡片即消息本体 */
+.message-text.message-text--standalone {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 /* 音乐卡片样式 */
@@ -1540,34 +1940,40 @@ const filterBlacklistMessages = () => {
   color: #1890ff;
 }
 
-.message-text::before {
-  content: "";
-  position: absolute;
-  top: 12px;
-  width: 0;
-  height: 0;
-  border: 6px solid transparent;
-}
-
-.message-row:not(.message-row-self) .message-text::before {
-  left: -12px;
-  border-right-color: var(--card-bg);
-}
-
-.message-row-self .message-text::before {
-  right: -12px;
-  border-left-color: var(--hover-bg);
-}
+/* 气泡方向由不对称圆角指示，不再绘制箭头 */
 
 .message-footer {
-  margin-top: 4px;
-  padding: 0 4px;
-  font-size: 12px;
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-height: 18px;
+  max-width: 100%;
+  font-size: 10px;
+  line-height: 18px;
   color: var(--sub-text-color);
 }
 
-.message-footer-self {
-  text-align: right;
+.message-row-self .message-footer {
+  flex-direction: row-reverse;
+}
+
+.message-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.message-time {
+  font-variant-numeric: tabular-nums;
+  color: var(--sub-text-color);
+}
+
+.message-footer .client-info {
+  font-size: 10px;
+  margin-left: 0;
+  color: var(--sub-text-color);
 }
 
 .client-info {
@@ -1575,8 +1981,20 @@ const filterBlacklistMessages = () => {
   color: var(--sub-text-color);
 }
 
-.message-text :deep(img) {
-  max-width: 200px;
+.message-text-content :deep(img.emoji) {
+  width: 22px;
+  height: 22px;
+  margin: 0 2px;
+  border-radius: 0;
+  vertical-align: -5px;
+  display: inline-block;
+  cursor: pointer;
+}
+
+.message-text-content :deep(img:not(.emoji)) {
+  max-width: min(180px, 100%);
+  max-height: 160px;
+  width: auto;
   height: auto;
   border-radius: 8px;
   margin: 4px 0;
@@ -1584,39 +2002,50 @@ const filterBlacklistMessages = () => {
   display: block;
 }
 
+.message-text :deep(video),
+.message-text :deep(iframe) {
+  max-width: 320px;
+  max-height: 200px;
+  border-radius: 8px;
+}
+
+.message-text :deep(pre) {
+  max-width: 100%;
+  max-height: 240px;
+  overflow: auto;
+  margin: 6px 0;
+  padding: 10px;
+  border-radius: 7px;
+  font-size: 12px;
+}
+
 .message-text :deep(blockquote) {
-  margin: 8px 0;
-  padding: 8px 12px;
-  border-left: 2px solid var(--border-color);
-  background-color: var(--hover-bg);
-  border-radius: 4px;
+  margin: 5px 0 8px;
+  padding: 7px 10px 8px;
+  border: 1px solid var(--border-color);
+  border-left: 2px solid var(--sub-text-color);
+  border-radius: 7px;
+  background-color: var(--background-color);
   color: var(--sub-text-color);
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 
 .message-text :deep(blockquote p) {
   margin: 0;
 }
 
-.message-text :deep(blockquote p:last-child) {
-  margin-bottom: 0;
-}
-
-.message-row-self .message-text :deep(blockquote) {
-  background-color: var(--background-color);
+.message-text :deep(blockquote p + p) {
+  margin-top: 4px;
 }
 
 .message-text :deep(p) {
-  margin: 8px 0 0 0;
+  margin: 0;
 }
 
-.message-text :deep(p:first-child) {
-  margin-top: 0;
-}
-
-.message-text :deep(p:last-child) {
-  margin-bottom: 0;
+.message-text :deep(p + p) {
+  margin-top: 6px;
 }
 
 .time-separator {
@@ -1863,6 +2292,40 @@ const filterBlacklistMessages = () => {
   background: rgba(255, 255, 255, 0.3);
 }
 
+/* 按红包类型区分配色 */
+.message-text :deep(.red-packet-card.rp-type-average) {
+  background: linear-gradient(135deg, #fa8c16 0%, #ffc53d 100%);
+}
+
+.message-text :deep(.red-packet-card.rp-type-specify) {
+  background: linear-gradient(135deg, #722ed1 0%, #b37feb 100%);
+}
+
+.message-text :deep(.red-packet-card.rp-type-heartbeat) {
+  background: linear-gradient(135deg, #eb2f96 0%, #ff85c0 100%);
+}
+
+.message-text :deep(.red-packet-card.rp-type-rockPaperScissors) {
+  background: linear-gradient(135deg, #1677ff 0%, #69b1ff 100%);
+}
+
+.message-text :deep(.red-packet-card.rp-type-dice) {
+  background: linear-gradient(135deg, #13c2c2 0%, #5cdbd3 100%);
+}
+
+.message-text :deep(.red-packet-card.rp-type-unknown) {
+  background: linear-gradient(135deg, #8c8c8c 0%, #bfbfbf 100%);
+}
+
+.message-text :deep(.red-packet-card.rp-type-average.finished),
+.message-text :deep(.red-packet-card.rp-type-specify.finished),
+.message-text :deep(.red-packet-card.rp-type-heartbeat.finished),
+.message-text :deep(.red-packet-card.rp-type-rockPaperScissors.finished),
+.message-text :deep(.red-packet-card.rp-type-dice.finished),
+.message-text :deep(.red-packet-card.rp-type-unknown.finished) {
+  filter: saturate(0.55) brightness(0.85);
+}
+
 /* 红包详情弹窗 */
 .red-packet-modal {
   position: fixed;
@@ -2093,7 +2556,6 @@ const filterBlacklistMessages = () => {
 .grouped-users {
   display: flex;
   align-items: center;
-  margin-top: 4px;
   gap: 2px;
 }
 
@@ -2106,18 +2568,24 @@ const filterBlacklistMessages = () => {
 }
 
 .plus-one-btn {
-  margin-left: 8px;
-  background: #f6ffed;
-  border: 1px solid #b7eb8f;
-  color: #52c41a;
-  border-radius: 12px;
-  padding: 2px 8px;
+  margin-left: 0;
+  background: transparent;
+  border: 0;
+  color: var(--sub-text-color);
+  border-radius: 5px;
+  padding: 2px 5px;
   cursor: pointer;
-  font-size: 14px;
+  font-size: 10px;
+  line-height: 16px;
   align-self: center;
-  height: 28px;
+  height: auto;
   display: flex;
   align-items: center;
+}
+
+.plus-one-btn:hover {
+  background: var(--hover-bg);
+  color: var(--text-color);
 }
 
 .grouped-users span {
@@ -2196,6 +2664,13 @@ const filterBlacklistMessages = () => {
   gap: 8px;
   margin-top: 8px;
   justify-content: center;
+}
+
+.red-packet-self-hint {
+  margin-top: 8px;
+  text-align: center;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.75);
 }
 
 .gesture-btn {

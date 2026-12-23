@@ -45,14 +45,12 @@
             <span class="item-label">积分</span>
             <el-input-number
               v-model="form.money"
-              :min="1"
-              :max="999999999"
-              :default-value="32"
+              :min="moneyMin"
+              :max="10240"
               controls-position="right"
             />
           </div>
           <div
-            v-if="form.type === 'rockPaperScissors'"
             class="tax-info"
             style="
               margin-left: 62px;
@@ -60,19 +58,29 @@
               font-size: 12px;
             "
           >
-            实际红包：{{ taxedMoney }} 积分（含10%猜拳红包税）
+            {{ moneyHint }}
           </div>
 
           <div class="form-item">
             <span class="item-label">个数</span>
             <el-input-number
               v-model="form.count"
-              :min="form.type === 'heartbeat' ? 5 : 1"
-              :max="9999999"
-              :default-value="form.type === 'heartbeat' ? 5 : 2"
+              :min="countMin"
+              :max="100"
               controls-position="right"
-              :disabled="form.type === 'specify'"
+              :disabled="countDisabled"
             />
+          </div>
+          <div
+            v-if="countHint"
+            class="tax-info"
+            style="
+              margin-left: 62px;
+              color: var(--sub-text-color);
+              font-size: 12px;
+            "
+          >
+            {{ countHint }}
           </div>
 
           <div v-if="form.type === 'specify'" class="form-item">
@@ -85,7 +93,7 @@
               @change="handleReceiversChange"
             >
               <el-option
-                v-for="user in onlineUsers"
+                v-for="user in selectableUsers"
                 :key="user.userName"
                 :label="user.userName"
                 :value="user.userName"
@@ -132,7 +140,8 @@ import {
   onUnmounted,
   computed,
 } from "vue";
-import { ElMessage } from "element-plus";
+import { ElMessage, ElMessageBox } from "element-plus";
+import { useUserStore } from "../stores/user";
 
 const props = defineProps({
   visible: {
@@ -146,6 +155,14 @@ const props = defineProps({
 });
 
 const emit = defineEmits(["close", "send"]);
+
+const userStore = useUserStore();
+
+// 自己发的专属红包自己不能抢：接收者不能选择发送者本人
+const selectableUsers = computed(() => {
+  const myName = userStore.userInfo?.userName;
+  return (props.onlineUsers || []).filter((u) => u.userName !== myName);
+});
 
 const dialogVisible = ref(false);
 const isSending = ref(false);
@@ -219,18 +236,32 @@ const form = reactive({
   gesture: 0,
 });
 
-// 监听红包类型变化，自动更新祝福语和个数
+// 监听红包类型变化，自动更新祝福语，并按类型规则收敛个数/金额
 watch(
   () => form.type,
   (newType) => {
     const selectedType = redPacketTypes.find((type) => type.value === newType);
     if (selectedType) {
       form.msg = selectedType.defaultMsg;
-      // 如果是心跳红包，设置最小个数为5
-      if (newType === "heartbeat") {
-        form.count = Math.max(5, form.count);
-      }
     }
+    if (newType === "rockPaperScissors") {
+      // 猜拳红包固定 1 份，不可修改
+      form.count = 1;
+    } else if (newType === "heartbeat") {
+      // 心跳红包 5-100 份
+      form.count = Math.min(100, Math.max(5, form.count));
+      form.money = 32
+    } else if (newType === "specify") {
+      form.count = form.recivers.length || 1;
+      form.money = 32;
+    } else {
+      // 拼手气/平分 1-100 份
+      form.count = Math.min(100, Math.max(1, form.count));
+      form.money = 32
+    }
+    // 金额下限：猜拳 256，其余 32
+    const min = newType === "rockPaperScissors" ? 256 : 32;
+    form.money = Math.min(10240, Math.max(min, form.money));
   }
 );
 
@@ -240,6 +271,34 @@ const handleReceiversChange = (value) => {
     form.count = value.length;
   }
 };
+
+// 金额下限：猜拳红包 256，其余 32（上限 10240）
+const moneyMin = computed(() =>
+  form.type === "rockPaperScissors" ? 256 : 32
+);
+// 份数下限：心跳 5，其余 1；猜拳/专属不可改
+const countMin = computed(() => (form.type === "heartbeat" ? 5 : 1));
+const countDisabled = computed(
+  () => form.type === "rockPaperScissors" || form.type === "specify"
+);
+
+// 税率：普通/拼手气/心跳 3%，专属 1%，猜拳 15%
+const taxRate = computed(() =>
+  form.type === "specify" ? 0.01 : form.type === "rockPaperScissors" ? 0.15 : 0.03
+);
+const taxedMoney = computed(() => Math.floor(form.money * (1 - taxRate.value)));
+const moneyHint = computed(() => {
+  const ratePercent = Math.round(taxRate.value * 100);
+  const perShare = form.type === "average" || form.type === "specify";
+  return `${perShare ? "每份" : "税后总额"}约 ${taxedMoney.value} 积分（含${ratePercent}%红包税）`;
+});
+const countHint = computed(() => {
+  if (form.type === "rockPaperScissors") return "猜拳红包固定 1 个，不可修改";
+  if (form.type === "specify")
+    return `专属红包个数等于接收者人数（${form.recivers.length}）`;
+  if (form.type === "heartbeat") return "心跳红包个数 5 - 100";
+  return "";
+});
 
 const handleClose = () => {
   dialogVisible.value = false;
@@ -255,16 +314,49 @@ const handleClose = () => {
 
 const handleSend = async () => {
   if (isSending.value) return;
+  // 发送前校验（与 API 规则一致，先提示再提交）
+  if (form.money < moneyMin.value || form.money > 10240) {
+    ElMessage.warning(`红包积分须在 ${moneyMin.value} - 10240 之间`);
+    return;
+  }
+  if (form.type === "specify" && !form.recivers.length) {
+    ElMessage.warning("请选择专属红包接收者");
+    return;
+  }
+  if (!countDisabled.value && (form.count < countMin.value || form.count > 100)) {
+    ElMessage.warning(`红包个数须在 ${countMin.value} - 100 之间`);
+    return;
+  }
+  // 心跳/猜拳红包可能扣除积分，必须明确告知风险并由用户确认后才提交 riskAccepted
+  // if (form.type === "heartbeat" || form.type === "rockPaperScissors") {
+  //   try {
+  //     await ElMessageBox.confirm(
+  //       form.type === "heartbeat"
+  //         ? "心跳红包包含大额与负数份额，领取者可能被扣除积分。确认发送？"
+  //         : "猜拳红包有胜负风险：领取者赢走金额，输则被扣除相同金额。确认发送？",
+  //       "风险确认",
+  //       {
+  //         confirmButtonText: "确认发送",
+  //         cancelButtonText: "取消",
+  //         type: "warning",
+  //       }
+  //     );
+  //   } catch {
+  //     return;
+  //   }
+  // }
   isSending.value = true;
   try {
-    emit("send", { ...form });
+    emit("send", {
+      ...form,
+      // 猜拳红包固定 1 份，二次兜底
+      count: form.type === "rockPaperScissors" ? 1 : form.count,
+    });
     handleClose();
   } finally {
     isSending.value = false;
   }
 };
-
-const taxedMoney = computed(() => Math.floor(form.money * 0.9));
 </script>
 
 <style scoped>

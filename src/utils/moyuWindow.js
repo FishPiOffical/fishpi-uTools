@@ -85,6 +85,19 @@ export async function createMoYuWindow(userAvatar = null, username = null) {
 }
 
 /**
+ * 主动关闭摸鱼小窗
+ * @returns {boolean} 是否存在已打开的窗口并执行了关闭
+ */
+export function closeMoYuWindow() {
+  if (moyuWindowInstance && !moyuWindowInstance.isDestroyed()) {
+    moyuWindowInstance.close();
+    return true;
+  }
+  moyuWindowInstance = null;
+  return false;
+}
+
+/**
  * 显示摸鱼提醒
  * @param {Object} options - 配置选项
  * @param {string} options.userAvatar - 用户头像地址

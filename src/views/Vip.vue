@@ -228,7 +228,7 @@ const vipTiers = computed(() => {
         VIP4: { name: "至尊版", tagline: "联合会员，特权全开" },
     };
 
-    return monthlyTiers
+   return  monthlyTiers
         .map((item) => {
             const { level } = parseLvCode(item.lvCode);
             const baseInfo = levelMap[level] || { name: item.lvName, tagline: "" };
@@ -246,6 +246,7 @@ const vipTiers = computed(() => {
             const order = { VIP1: 1, VIP2: 2, VIP3: 3, VIP4: 4 };
             return (order[a.id] || 0) - (order[b.id] || 0);
         });
+    
 });
 
 // 计算priceTiers（包含月卡和年卡）
@@ -334,7 +335,11 @@ const displayPrice = (tier) =>
 
 const COLOR_EFFECT = "plain";
 
-const previewText = ref(userStore.userInfo.userNickname ? userStore.userInfo.userNickname + "(" + userStore.userInfo.userName + ")" : userStore.userInfo.userName);
+const formatUserLabel = () => {
+    const info = userStore.userInfo;
+    return info?.userNickname ? info.userNickname + "(" + info.userName + ")" : info?.userName || "";
+};
+const previewText = ref(formatUserLabel());
 const nicknameColor = ref("#000000");
 const isBold = ref(false);
 const hasUnderline = ref(false);
@@ -401,7 +406,7 @@ const applyEffect = (effectKey) => {
 };
 
 const resetPreview = () => {
-    previewText.value = userStore.userInfo.userNickname ? userStore.userInfo.userNickname + "(" + userStore.userInfo.userName + ")" : userStore.userInfo.userName
+    previewText.value = formatUserLabel()
     nicknameColor.value = "#000000";
     isBold.value = false;
     hasUnderline.value = false;
@@ -504,7 +509,7 @@ const purchaseTier = async (tier) => {
                 if (res.code === 0) {
                     ElMessage.success(`已成功开通 ${tier.name}${durationType}`);
                     // 刷新VIP信息
-                    await getVipUserInfo(userStore.userInfo.oId);
+                    if (userStore.userInfo?.oId != null) await getVipUserInfo(userStore.userInfo.oId);
                 } else {
                     ElMessage.error(res.message || "开通失败");
                 }
@@ -604,7 +609,7 @@ const getVipUserInfo = async (userId) => {
                 // 更新预览配置
                 if (res.data.configJson) {
                     updatePreviewFromConfig(res.data.configJson);
-                    previewText.value = userStore.userInfo.userNickname ? userStore.userInfo.userNickname + "(" + userStore.userInfo.userName + ")" : userStore.userInfo.userName
+                    previewText.value = formatUserLabel()
                 }
             } else {
                 // 用户没有VIP
@@ -624,8 +629,9 @@ const getVipUserInfo = async (userId) => {
 };
 
 onMounted(async () => {
-    // 获取用户信息后再获取VIP信息
-    await getVipUserInfo(userStore.userInfo.oId);
+    // 获取用户信息后再获取VIP信息（子组件 onMounted 先于 Home 的 store 初始化执行，需先确保用户信息已加载）
+    await userStore.init();
+    if (userStore.userInfo?.oId != null) await getVipUserInfo(userStore.userInfo.oId);
     // 并行获取数据
     await Promise.all([getVipList(), getVipUser()]);
 });

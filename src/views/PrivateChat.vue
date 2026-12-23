@@ -328,14 +328,13 @@
   };
 
   const selectChat = async (chat) => {
-    // 如果当前有选中的聊天，先标记其消息为已读并关闭连接
+    // 如果当前有选中的聊天，先标记其消息为已读
     if (currentChatInfo.value) {
       const currentReceiverUserName =
         currentChatInfo.value.senderUserName === userStore.userInfo?.userName
           ? currentChatInfo.value.receiverUserName
           : currentChatInfo.value.senderUserName;
       await markMessagesAsRead(currentReceiverUserName);
-      wsManager.close(`chat-${currentReceiverUserName}`);
     }
 
     currentChat.value = chat.user_session;
@@ -354,18 +353,7 @@
     // 标记消息为已读
     await markMessagesAsRead(receiverUserName);
 
-    // 连接新的 WebSocket
-    try {
-      await wsManager.connect("wss://fishpi.cn/chat-channel", {
-        params: {
-          toUser: receiverUserName,
-        },
-        connectionId: `chat-${receiverUserName}`,
-      });
-      wsManager.on("message", handleMessage, `chat-${receiverUserName}`);
-    } catch (error) {
-      console.error("WebSocket 连接失败:", error);
-    }
+    // 私信实时事件走全局 messages 频道（onMounted 已连接），无需按对方建连
 
     // Load the first page of messages
     await loadMessages(receiverUserName, 1);
@@ -439,8 +427,8 @@
           ? currentChatInfo.value.receiverUserName
           : currentChatInfo.value.senderUserName;
 
-      // 通过 WebSocket 发送消息
-      wsManager.send(message, `chat-${receiverUserName}`);
+      // 通过 HTTP 发送消息（v3 私信发送走 REST，实时通道只收事件）
+      await chatApi.sendPrivateMessage(receiverUserName, message);
 
       // 添加消息到本地列表
       messages.value.push({
@@ -503,8 +491,10 @@
     // 使用 Markdown 格式发送表情包
     const markdownImage = `![表情包](${emoji.cover})`;
 
-    // 通过 WebSocket 发送消息
-    wsManager.send(markdownImage, `chat-${receiverUserName}`);
+    // 通过 HTTP 发送消息（v3 私信发送走 REST）
+    chatApi.sendPrivateMessage(receiverUserName, markdownImage).catch((e) => {
+      console.error("发送表情包失败:", e);
+    });
 
     // 添加消息到本地列表
     messages.value.push({
@@ -541,8 +531,8 @@
       // 构建转账消息
       const transferMessage = `转账 ${transferData.amount} 积分给 ${receiverUserName}`;
 
-      // 通过 WebSocket 发送消息
-      wsManager.send(transferMessage, `chat-${receiverUserName}`);
+      // 通过 HTTP 发送消息（v3 私信发送走 REST）
+      await chatApi.sendPrivateMessage(receiverUserName, transferMessage);
 
       // 添加消息到本地列表
       messages.value.push({
@@ -650,6 +640,14 @@
           return;
         }
 
+        // 去重：本地已加载/已添加过的消息不再重复插入
+        if (
+          data.oId &&
+          messages.value.some((m) => String(m.oId) === String(data.oId))
+        ) {
+          return;
+        }
+
         // 添加到消息列表
         messages.value.push({
           oId: data.oId,
@@ -752,8 +750,16 @@
       await selectChat(existingChat);
     } else {
       // 如果不存在，创建新的聊天
+      // user_session 与消息接口一致使用对方用户 ID（实时帧按该 ID 路由）
+      let sessionKey = `${userStore.userInfo.userName}-${user.userName}`;
+      try {
+        const peerId = await chatApi.resolvePeerId(user.userName);
+        if (peerId != null) sessionKey = String(peerId);
+      } catch (e) {
+        console.warn("解析会话 ID 失败，使用旧格式:", e);
+      }
       const newChat = {
-        user_session: `${userStore.userInfo.userName}-${user.userName}`,
+        user_session: sessionKey,
         senderUserName: userStore.userInfo.userName,
         senderAvatar: userStore.userInfo.userAvatarURL,
         receiverUserName: user.userName,
@@ -810,10 +816,14 @@
   const processMessageContent = (content) => {
     let processedContent = content;
 
-    // 先处理 Markdown 图片语法
+    // 先处理 Markdown 图片语法（仅接受 http(s) 图片地址并转义 &，防止属性注入）
     processedContent = processedContent.replace(
       /!\[.*?\]\((.*?)\)/g,
-      '<img src="$1" alt="图片" />'
+      (match, url) => {
+        const src = url.trim();
+        if (!/^https?:\/\/[^\s"'<>]+$/i.test(src)) return match;
+        return `<img src="${src.replace(/&/g, "&amp;")}" alt="图片" />`;
+      }
     );
 
     // 使用更安全的方法处理链接：先分割文本，只处理纯文本部分
@@ -926,9 +936,26 @@
     contextMenuVisible.value = false;
   };
 
+  // 私信实时事件复用首页常驻的 messages 频道（home-messages，v3 票据认证），
+  // 不再单独建连，避免进出页面频繁取票导致登录凭证失效
+  const connectPrivateChannel = async () => {
+    wsManager.on("message", handleMessage, "home-messages");
+  };
+
+  // 账号切换：清空本页状态并重载列表（实时通道由首页统一重建）
+  const handleAccountSwitched = async () => {
+    chatList.value = [];
+    currentChat.value = "";
+    currentChatInfo.value = null;
+    messages.value = [];
+    await loadChatList();
+    wsManager.on("message", handleMessage, "home-messages");
+  };
+
   onMounted(() => {
     loadChatList();
     getOnlineUsers(); // 获取在线用户列表
+    connectPrivateChannel();
     // 自动发起私聊
     let userName = route.query.user;
     if (!userName) {
@@ -950,51 +977,19 @@
       localStorage.removeItem("private-chat-user");
     }
 
-    // 监听账号切换事件
-    window.addEventListener("fishpi:account-switched", async () => {
-      // 断开所有 WebSocket 连接
-      if (currentChatInfo.value) {
-        const receiverUserName =
-          currentChatInfo.value.senderUserName === userStore.userInfo?.userName
-            ? currentChatInfo.value.receiverUserName
-            : currentChatInfo.value.senderUserName;
-        wsManager.close(`chat-${receiverUserName}`);
-      }
-      // 清空聊天列表和当前聊天
-      chatList.value = [];
-      currentChat.value = "";
-      currentChatInfo.value = null;
-      messages.value = [];
-      // 重新加载聊天列表
-      await loadChatList();
-    });
+    // 监听账号切换事件（实时通道由首页统一重建）
+    window.addEventListener("fishpi:account-switched", handleAccountSwitched);
   });
 
   onUnmounted(() => {
-    // 组件卸载时关闭当前聊天的 WebSocket 连接
-    if (currentChatInfo.value) {
-      const receiverUserName =
-        currentChatInfo.value.senderUserName === userStore.userInfo?.userName
-          ? currentChatInfo.value.receiverUserName
-          : currentChatInfo.value.senderUserName;
-      wsManager.close(`chat-${receiverUserName}`);
-    }
+    // 常驻私信通道保留，仅移除本页监听
+    wsManager.off("message", handleMessage, "home-messages");
 
     // 移除账号切换事件监听
-    window.removeEventListener("fishpi:account-switched", async () => {
-      if (currentChatInfo.value) {
-        const receiverUserName =
-          currentChatInfo.value.senderUserName === userStore.userInfo?.userName
-            ? currentChatInfo.value.receiverUserName
-            : currentChatInfo.value.senderUserName;
-        wsManager.close(`chat-${receiverUserName}`);
-      }
-      chatList.value = [];
-      currentChat.value = "";
-      currentChatInfo.value = null;
-      messages.value = [];
-      await loadChatList();
-    });
+    window.removeEventListener(
+      "fishpi:account-switched",
+      handleAccountSwitched
+    );
   });
 </script>
 
